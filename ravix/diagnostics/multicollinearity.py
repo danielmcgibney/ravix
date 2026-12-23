@@ -52,6 +52,8 @@ def vif(
     Notes
     -----
     - Predictors are standardized before VIF calculation to ensure numerical stability.
+    - With a formula, rows with a missing value in any variable it uses are dropped, and
+      the number dropped is printed. With a fitted model, the rows used to fit it are used.
     - VIF interpretation guidelines:
         * VIF = 1: No correlation with other predictors
         * VIF < 5: Low multicollinearity (generally acceptable)
@@ -84,27 +86,22 @@ def vif(
     """
     # Check if formula is a ravix model
     if formula is not None and not isinstance(formula, str):
-        # Assume it's a ravix model object
-        if hasattr(formula, 'X') and hasattr(formula, 'data'):
-            # Extract predictor matrix from model (excluding intercept if present)
-            X = formula.X
-            # Remove intercept column if it exists
-            if 'Intercept' in X.columns:
-                X = X.drop(columns=['Intercept'])
-            elif '(Intercept)' in X.columns:
-                X = X.drop(columns=['(Intercept)'])
-        else:
-            raise ValueError("Provided model object does not have expected attributes (X, data)")
+        # Use the design matrix stored in the fitted model
+        design = getattr(formula, 'model', None)
+        if not hasattr(design, 'exog') or not hasattr(design, 'exog_names'):
+            raise ValueError("vif() requires a formula, a fitted Ravix model, or a dataframe.")
+        X = pd.DataFrame(design.exog, columns=design.exog_names)
+        X = X.drop(columns="Intercept", errors="ignore")
     elif isinstance(data, dict):
         data = pd.DataFrame(data)
         if formula and isinstance(formula, str):
             formula = formula + '+0'
-            _, X = parse_formula(formula, data)
+            _, X = parse_formula(formula, data, drop_missing=True)
         else:
             X = data
     elif formula and isinstance(formula, str):
         formula = formula + '+0'
-        _, X = parse_formula(formula, data)
+        _, X = parse_formula(formula, data, drop_missing=True)
     else:
         X = data
     

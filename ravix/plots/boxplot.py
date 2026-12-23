@@ -51,8 +51,9 @@ def boxplot(
     xlab: str = "Variable",
     ylab: str = "Value",
     figsize: Optional[Tuple[float, float]] = None,
+    show: bool = True,
     **kwargs
-) -> None:
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
     Create boxplots for visualizing distributions of numeric variables.
     
@@ -82,13 +83,18 @@ def boxplot(
         Y-axis label.
     figsize : tuple, default=None
         Figure size as (width, height) in inches. Defaults to active theme.
+    show : bool, default=True
+        Display plot immediately; if False, return (fig, ax) for manual control.
     **kwargs : dict
         Additional keyword arguments passed to seaborn.boxplot().
     
     Returns
     -------
-    None
-        Displays the plot and closes the figure.
+    Optional[Tuple[plt.Figure, plt.Axes]]
+        None if show=True, else (fig, ax) tuple
+
+        WARNING: If show=False, caller is responsible for closing the figure
+        to prevent memory leaks. Use plt.close(fig) when done.
     
     Examples
     --------
@@ -152,7 +158,7 @@ def boxplot(
                     categories = sorted(plot_data[original_x_var].unique())
                     palette = {cat: color[i] for i, cat in enumerate(categories)}
 
-            plt.figure(figsize=figsize)
+            fig, ax = plt.subplots(figsize=figsize)
             _seaborn_boxplot(x=original_x_var, y=Y_name, hue=original_x_var, 
                        data=plot_data, palette=palette, legend=False, **kwargs)
             plt.title(title, fontsize=title_fontsize)
@@ -160,10 +166,11 @@ def boxplot(
             plt.ylabel(ylab if ylab != "Value" else Y_name, fontsize=label_fontsize)
             plt.tick_params(labelsize=tick_fontsize)
             plt.tight_layout()
-            plt.show()
-            plt.clf()
-            plt.close()
-            return
+            if show:
+                plt.show()
+                plt.close(fig)
+                return None
+            return fig, ax
         
         # Otherwise, proceed with normal case: multiple numeric predictors
         if hasattr(X_out, 'columns'):
@@ -203,7 +210,7 @@ def boxplot(
             else:
                 palette = {col: color for col in plot_data.columns}
 
-    plt.figure(figsize=figsize)
+    fig, ax = plt.subplots(figsize=figsize)
     _seaborn_boxplot(x='Variable', y='Value', hue='Variable', data=plot_data_melted, 
                 palette=palette, legend=False, dodge=False, **kwargs)
     plt.title(title, fontsize=title_fontsize)
@@ -211,6 +218,8 @@ def boxplot(
     plt.ylabel(ylab, fontsize=label_fontsize)
     plt.tick_params(labelsize=tick_fontsize)
     plt.tight_layout()
-    plt.show()
-    plt.clf()
-    plt.close()
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    return fig, ax

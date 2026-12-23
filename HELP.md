@@ -221,6 +221,20 @@ abline(reg)
 plot(reg)
 ```
 
+### Pearson residual plot from a fitted Poisson model
+
+`plot(reg)` plots Pearson residuals for a model from `poisson()`. Raw residuals spread out as the mean grows even if the model is correct. Pearson residuals are divided by the standard deviation the model implies, so most should be between -2 and 2. Use `res="deviance"` for deviance residuals, or `res="response"` for observed minus fitted counts.
+
+`hist(reg)` and `qq(reg)` raise an error for a Poisson model, because normally distributed residuals are not an assumption.
+
+### Binned residual plot from a fitted logistic model
+
+```python
+plot(reg)
+```
+
+Raw residuals from a logistic model are hard to read because the response is only 0 or 1. Observations are sorted by fitted probability and divided into about √n bins. Each point shows the average residual and average fitted probability in one bin. If the model is adequate, about 95% of the points are within the dashed lines, at ±2 standard errors.
+
 ### Common arguments
 
 ```python
@@ -241,6 +255,8 @@ plot(
     diag="label"
 )
 ```
+
+With `show=False`, the function returns `(fig, ax)` for manual figure control. For a scatterplot matrix, `ax` is a grid of axes, such as `ax[0, 1]`.
 
 ---
 
@@ -296,6 +312,8 @@ hist(
 )
 ```
 
+With `show=False`, the function returns `(fig, ax)`. For multiple histograms, `ax` holds one entry per variable, such as `ax[0]`.
+
 `norm=True` overlays a normal curve where appropriate.
 
 ---
@@ -339,9 +357,12 @@ boxplot(
     title="Boxplots of Variables",
     xlab="Variable",
     ylab="Value",
-    figsize=None
+    figsize=None,
+    show=True
 )
 ```
+
+With `show=False`, the function returns `(fig, ax)` for manual figure control.
 
 ---
 
@@ -387,9 +408,12 @@ barplot(
     ylab="Value",
     agg="mean",
     horizontal=False,
-    figsize=None
+    figsize=None,
+    show=True
 )
 ```
+
+With `show=False`, the function returns `(fig, ax)` for manual figure control.
 
 `agg="mean"` is the default for data that require aggregation. If `agg=None` is used with ambiguous multi-row, multi-column numeric input, Ravix raises a `ValueError` rather than silently averaging the data. For unaggregated raw distributions, `boxplot()` is usually more appropriate.
 
@@ -447,7 +471,7 @@ plot_cor(
 )
 ```
 
-The `style` argument supports four preset visual styles. With `show=False`, the function returns `(fig, ax)` for manual figure control.
+The `style` argument supports four preset visual styles. With many variables, the figure is enlarged to keep the text readable. If `figsize` is set, the text shrinks to fit instead. If the variable names would be smaller than 8 pt, names and values are omitted, with a warning that suggests a larger `figsize`. With `show=False`, the function returns `(fig, ax)` for manual figure control.
 
 ---
 
@@ -494,6 +518,18 @@ reg = ols("Price ~ .", data=df)
 quad = ols("Sales ~ Employment + Employment**2", data=df)
 quad.summary()
 ```
+
+### Missing values
+
+Rows with a missing value in any variable used in the formula are dropped, and the number dropped is printed:
+
+```text
+3 rows dropped due to missing values.
+```
+
+Missing values in other columns do not matter. The same applies to `logistic()`, `poisson()`, `stepwise()`, and `bsr()`, except that `logistic()` raises an error for a missing response. `stepwise()` and `bsr()` drop rows once, using all candidate variables, so that every model is compared on the same rows.
+
+Infinite values raise an error that names the variable. Correct them, or replace them with `NaN` to drop those rows.
 
 ### Interaction
 
@@ -657,6 +693,10 @@ predict(reg, new_data, interval="confidence", level=0.95)
 predict(reg, new_data, interval="prediction", alpha=0.05)
 ```
 
+### Missing values and unknown categories
+
+A row of `newX` with a missing predictor has a prediction of `NaN`. A category that was not in the data used to fit the model raises an error that lists the valid categories.
+
 ### Transformed-response models
 
 By default, predictions are returned on the scale used to fit the model:
@@ -773,7 +813,7 @@ rob.conf_int()
 
 ## 15. `compare()`
 
-Compares two nested OLS models using the classical partial F-test. The models may be supplied in either order; Ravix identifies the reduced and full models automatically.
+Compares two nested OLS models using the classical partial F-test, or two nested logistic models using a likelihood-ratio chi-square test. The models may be supplied in either order; Ravix identifies the reduced and full models automatically.
 
 ### Syntax
 
@@ -959,6 +999,15 @@ from ravix import vif
 vif("Y ~ X1 + X2 + X3", data=df)
 ```
 
+### Use a fitted model
+
+```python
+reg = ols("Y ~ X1 + X2 + X3", data=df)
+vif(reg)
+```
+
+With a formula, rows with missing values are dropped, as in `ols()`.
+
 ### Plot the VIF values
 
 ```python
@@ -973,7 +1022,7 @@ vif(
 
 ## 19. `ncv()`
 
-Performs Ravix's nonconstant variance test on a fitted model.
+Performs Ravix's nonconstant variance test on a fitted OLS model. Logistic and Poisson models raise an error, because constant variance is not one of their assumptions.
 
 ### Syntax
 
@@ -1030,6 +1079,8 @@ qq(
 )
 ```
 
+With `show=False`, the function returns `(fig, ax)`. For multiple plots, `ax` holds one entry per variable, such as `ax[0]`.
+
 For approximately normal residuals, points should lie reasonably close to the reference line.
 
 ---
@@ -1052,13 +1103,21 @@ from ravix import shapiro
 shapiro(reg)
 ```
 
-The function tests the model residuals when given a fitted regression object.
+The function tests the model residuals when given a fitted OLS model. Logistic and Poisson models raise an error, because normally distributed residuals are not one of their assumptions.
+
+### One variable
+
+```python
+shapiro(df.Sales)
+```
+
+Missing values are dropped, and the number dropped is printed.
 
 ---
 
 ## 22. `box_cox()`
 
-Displays the Box-Cox log-likelihood profile to help identify a response-variable transformation.
+Displays the Box-Cox log-likelihood profile to help identify a response-variable transformation. The profile takes the model's predictors into account, as `boxCox()` in R's `car` package does.
 
 ### Syntax
 
@@ -1070,9 +1129,12 @@ box_cox(
     title="Log-Likelihood for Box-Cox Transformation",
     xlab="Lambda",
     ylab="Log-Likelihood",
-    figsize=(10, 6)
+    figsize=(10, 6),
+    show=True
 )
 ```
+
+With `show=False`, the function returns `(fig, ax)` for manual figure control.
 
 ### Example
 
@@ -1082,7 +1144,7 @@ from ravix import box_cox
 box_cox(reg)
 ```
 
-The response variable must contain positive values for a Box-Cox transformation.
+The response variable must contain positive values for a Box-Cox transformation. Logistic and Poisson models raise an error, because they do not assume a normal response.
 
 ---
 
@@ -1265,9 +1327,12 @@ plot_bsr(
     title=None,
     xlab=None,
     ylab=None,
-    figsize=None
+    figsize=None,
+    show=True
 )
 ```
+
+With `show=False`, the function returns `(fig, ax)` for manual figure control.
 
 ### Predictor-inclusion plot
 
@@ -1337,9 +1402,194 @@ cooks_d = influence.cooks_distance[0]
 
 ---
 
+# MEANS AND PROPORTIONS
+
+## 27. Hypothesis Tests and Confidence Intervals
+
+These functions were added in Ravix 1.1.0 and are not used in the ebook.
+
+| Parameter | Test | Confidence interval |
+|---|---|---|
+| Mean, unknown population standard deviation | `t_test()` | `t_ci()` |
+| Mean, known population standard deviation | `z_test()` | `z_ci()` |
+| Proportion | `prop_test()` | `prop_ci()` |
+| Counts in categories | `chisq_test()` | |
+| Means of two or more groups | `anova_test()` | `tukey()`, for each pair |
+
+### Syntax
+
+```python
+t_test(x=None, y=None, data=None, mu=None, xbar=None, s=None, n=None,
+       paired=False, equal_var=False, alternative="two-sided",
+       alpha=0.05, return_dict=False)
+
+t_ci(x=None, y=None, data=None, xbar=None, s=None, n=None,
+     paired=False, equal_var=False, level=0.95, return_dict=False)
+
+prop_test(count, n, p=None, alternative="two-sided", alpha=0.05,
+          return_dict=False)
+
+prop_ci(count, n, level=0.95, method="wilson", return_dict=False)
+
+chisq_test(observed, p=None, correct=False, alpha=0.05, return_dict=False)
+
+anova_test(formula, data, equal_var=False, alpha=0.05, return_dict=False)
+
+tukey(formula, data, equal_var=False, level=0.95, return_dict=False)
+```
+
+`z_test()` and `z_ci()` take the same arguments as `t_test()` and `t_ci()`, except that `sigma` (required) replaces `s` and there is no `equal_var`.
+
+### Means
+
+```python
+from ravix import t_test, t_ci, z_test
+
+t_test(df.Sales, mu=690)                      # One sample
+t_test("Sales ~ Toy", data=df)                # Two samples
+t_test(df.Before, df.After, paired=True)      # Paired
+t_test(mu=50, xbar=52, s=8, n=30)             # Summary statistics
+t_test(xbar=[52, 48], s=[8, 12], n=[30, 22])  # Two-sample summary statistics
+
+t_ci("Sales ~ Toy", data=df)
+z_test(df.Sales, mu=690, sigma=150)
+```
+
+- If `mu` is omitted, 0 is used, with a warning for one-sample tests.
+- Two-sample t procedures use Welch's method, which does not assume equal variances. `equal_var=True` gives the pooled version, which is SciPy's default.
+- Differences are first minus second. Formula groups use sorted order, or category order for a Pandas categorical.
+- `alternative` may be `"two-sided"`, `"less"`, or `"greater"`.
+
+### Proportions
+
+```python
+from ravix import prop_test, prop_ci
+
+prop_test(58, 100, p=0.5)              # One proportion
+prop_test([58, 45], [100, 100])        # Two proportions
+
+prop_ci(58, 100)                       # Wilson interval
+prop_ci(58, 100, method="simple")      # Textbook formula
+```
+
+### Chi-square tests
+
+```python
+import pandas as pd
+from ravix import chisq_test
+
+# Independence: a two-way table of counts
+chisq_test([[30, 20], [25, 45]])
+chisq_test(pd.crosstab(df.Toy, df.Sales > 690))
+
+# Goodness-of-fit: one list of counts
+chisq_test([45, 32, 23], p=[0.40, 0.35, 0.25])
+```
+
+- If `p` is omitted for a goodness-of-fit test, equal proportions are used.
+- `return_dict=True` includes the expected counts as `"expected"`.
+- A warning is given when any expected count is below 5.
+- `correct=True` applies Yates' correction to a 2x2 table. R does this by default; Ravix does not.
+
+### One-way ANOVA and pairwise comparisons
+
+```python
+from ravix import anova_test, get_data, tukey
+
+df = get_data("marketing_strategies.csv")
+
+anova_test("Revenue ~ Strategy", data=df)                    # Welch's ANOVA
+anova_test("Revenue ~ Strategy", data=df, equal_var=True)    # Classical F-test
+
+tukey("Revenue ~ Strategy", data=df)                         # Games-Howell
+tukey("Revenue ~ Strategy", data=df, equal_var=True)         # Tukey HSD
+```
+
+- `anova_test()` tests whether all group means are equal. `tukey()` shows which pairs differ.
+- The defaults do not assume equal variances, as in `t_test()`. `equal_var=True` gives the classical methods, which do.
+- Differences are first minus second. Groups use sorted order, or category order for a Pandas categorical.
+- The p-values from `tukey()` are already adjusted for the number of comparisons, so compare each one with α directly.
+- `tukey()` can take several seconds with more than about 10 groups.
+
+### Missing values
+
+Missing values are dropped, and the number dropped is printed above the results. With `return_dict=True`, nothing is printed, so check the sample sizes in the dictionary.
+
+### Return the results
+
+Results are printed by default. Use `return_dict=True` to return a dictionary instead:
+
+```python
+results = t_test(df.Sales, mu=690, return_dict=True)
+results["p_value"]
+```
+
+---
+
+# LOGISTIC REGRESSION
+
+## 28. Logistic Regression Tools
+
+```python
+from ravix import compare, confusion, get_data, logistic, plot, roc
+
+df = get_data("salary_churn.csv")
+reg = logistic("Churn ~ Salary", data=df)
+```
+
+### Odds ratios
+
+```python
+reg.summary(out="odds")
+reg.summary(out="odds", level=0.90)
+reg.summary(out="odds", format="df")
+```
+
+These are the exponentiated coefficients and confidence limits. The `Intercept` row is the odds when every predictor is 0, not an odds ratio.
+
+### Classification results
+
+```python
+confusion(reg)
+confusion(reg, cutoff=0.3)
+results = confusion(reg, return_dict=True)
+```
+
+- Fitted probabilities at or above the cutoff are predicted to be 1. The output states which category is modeled as 1.
+- Sensitivity is the proportion of actual 1s predicted to be 1, and specificity is the proportion of actual 0s predicted to be 0.
+- Precision is the proportion of predicted 1s that are actually 1.
+
+### ROC curve
+
+```python
+roc(reg)
+fig, ax = roc(reg, show=False)
+```
+
+`confusion()` and `roc()` evaluate the model on the data used to fit it, so results for new data are usually somewhat worse.
+
+### Compare nested models
+
+```python
+loans = get_data("loan_default.csv")
+reduced = logistic("Loan_Default ~ Credit_Score", data=loans)
+full = logistic("Loan_Default ~ Credit_Score + Debt_to_Income_Ratio", data=loans)
+compare(reduced, full)
+```
+
+### Check the model
+
+```python
+plot(reg)
+```
+
+This is a binned residual plot, described in Section 5. `hist(reg)` and `qq(reg)` raise an error, because normally distributed residuals are not an assumption of logistic regression.
+
+---
+
 # QUICK REFERENCE
 
-## 27. Ebook Ravix Functions at a Glance
+## 29. Ebook Ravix Functions at a Glance
 
 | Function | Primary purpose |
 |---|---|
@@ -1354,7 +1604,7 @@ cooks_d = influence.cooks_distance[0]
 | `predict()` | Point predictions and optional confidence/prediction intervals |
 | `intervals()` | Backward-compatible confidence and prediction intervals |
 | `robust()` | HC0-HC3 heteroskedasticity-robust OLS inference |
-| `compare()` | Partial F-test for nested OLS models |
+| `compare()` | Partial F-test for nested OLS models, or likelihood-ratio test for nested logistic models |
 | `abline()` | Overlay fitted line/curve on a plot |
 | `vif()` | Variance inflation factors |
 | `ncv()` | Nonconstant variance test |
@@ -1364,10 +1614,19 @@ cooks_d = influence.cooks_distance[0]
 | `stepwise()` | Backward, forward, or bidirectional selection; optional categorical grouping |
 | `bsr()` | Best subsets regression; optional categorical grouping |
 | `plot_bsr()` | Best subsets visualization |
+| `t_test()`, `z_test()` | Tests for one mean, two means, or paired data |
+| `t_ci()`, `z_ci()` | Confidence intervals for means |
+| `prop_test()`, `prop_ci()` | Test and confidence interval for proportions |
+| `chisq_test()` | Chi-square tests of independence and goodness-of-fit |
+| `anova_test()` | One-way ANOVA |
+| `tukey()` | Pairwise comparisons of group means |
+| `summary(out="odds")` | Odds ratios for a logistic model |
+| `confusion()` | Confusion matrix and accuracy measures for a logistic model |
+| `roc()` | ROC curve and AUC for a logistic model |
 
 ---
 
-## 28. Compact Example
+## 30. Compact Example
 
 ```python
 import pandas as pd
@@ -1423,4 +1682,4 @@ shapiro(reg)
 
 ## Scope of This Help File
 
-This reference follows the Ravix functionality used in *Applied Linear Regression for Business Analytics with Python* and also documents selected post-publication additions that extend the same statistics-first workflow, including robust inference, nested-model comparison, enhanced prediction, categorical grouping in model selection, and categorical handling in correlation plots. Ravix may contain additional functionality beyond this reference.
+This reference follows the Ravix functionality used in *Applied Linear Regression for Business Analytics with Python* and also documents selected post-publication additions that extend the same statistics-first workflow, including robust inference, nested-model comparison, enhanced prediction, categorical grouping in model selection, categorical handling in correlation plots, and tests and confidence intervals for means and proportions, chi-square tests, one-way ANOVA and pairwise comparisons, and tools for logistic regression. Ravix may contain additional functionality beyond this reference.

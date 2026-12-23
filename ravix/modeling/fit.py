@@ -156,7 +156,8 @@ def _fit_matrices(Y, X, method: str, **kwargs):
         ----------
         out : str, default='simple'
             Output style: 'simple', 'statsmodels', 'r', 'stata',
-            'coefficients', 'confint', 'anova', or 'anova1'
+            'coefficients', 'confint', 'anova', 'anova1', or, for logistic
+            models, 'odds'
         alpha : float, optional
             Significance level for confidence intervals (0 < alpha < 1). If
             neither alpha nor level is specified, the default significance
@@ -200,7 +201,10 @@ def _fit_model(formula: str, data: Optional[pd.DataFrame], method: str, **kwargs
     # encoding -- stored on the fitted model below so predict() can
     # reconstruct identical dummy columns from a partial slice of new data.
     categorical_levels = {}
-    Y_out, X_out = parse_formula(formula, data, categorical_levels=categorical_levels)
+    # Incomplete rows are dropped here, except that logistic() raises an error
+    # for a missing response.
+    Y_out, X_out = parse_formula(formula, data, categorical_levels=categorical_levels,
+                                 drop_missing=True, require_response=method == "logistic")
     Y_name = Y_out.name
     
     # Ensure Y_out is a Series and retains its name
@@ -233,6 +237,7 @@ def _fit_model(formula: str, data: Optional[pd.DataFrame], method: str, **kwargs
     
     # Method-specific Y processing
     response_event = None
+    response_levels = None
     if method == "ols":
         # Convert Y to numeric
         Y_out = pd.to_numeric(Y_out, errors='coerce')
@@ -244,13 +249,6 @@ def _fit_model(formula: str, data: Optional[pd.DataFrame], method: str, **kwargs
             )
     
     elif method == "logistic":
-        # Check before encoding: get_dummies() turns a missing text value
-        # into an all-zero row, i.e. silently into the reference level
-        if Y_out.isna().any():
-            raise ValueError(
-                f"Response variable '{Y_name}' contains missing values (NaN) "
-                f"that must be handled before fitting."
-            )
         # Handle categorical/binary response
         if not pd.api.types.is_numeric_dtype(Y_out):
             if isinstance(Y_out.dtype, pd.CategoricalDtype):
@@ -267,6 +265,7 @@ def _fit_model(formula: str, data: Optional[pd.DataFrame], method: str, **kwargs
             # order (or the last category of a categorical). Recorded so
             # summary() can say which probability the model estimates.
             response_event = (Y_name, Y_out.columns[0])
+            response_levels = (Y_name, tuple(levels))
             Y_out = Y_out.iloc[:, 0]
         else:
             Y_out = pd.to_numeric(Y_out, errors='coerce')
@@ -283,8 +282,8 @@ def _fit_model(formula: str, data: Optional[pd.DataFrame], method: str, **kwargs
         
         if Y_out.isna().any():
             raise ValueError(
-                f"Response variable '{Y_name}' contains missing values (NaN) "
-                f"that must be handled before fitting."
+                f"Response variable '{Y_name}' contains non-numeric values "
+                f"that cannot be converted to numbers."
             )
     
     else:
@@ -299,6 +298,7 @@ def _fit_model(formula: str, data: Optional[pd.DataFrame], method: str, **kwargs
     fitted.formula = formula
     fitted._categorical_levels = categorical_levels
     fitted._response_event = response_event
+    fitted._response_levels = response_levels
 
     return fitted
 
@@ -496,6 +496,9 @@ def ols(formula: str, data: Optional[pd.DataFrame] = None, **kwargs) -> sm.regre
     
     Notes
     -----
+    Rows with a missing value in any variable used in the formula are
+    dropped, and the number dropped is printed.
+
     The response variable (left side of ~) must be numeric and continuous.
     For binary outcomes, use ravix.logistic() instead.
     For count data, use ravix.poisson() instead.
@@ -566,7 +569,7 @@ def logistic(formula: str, data: Optional[pd.DataFrame] = None, **kwargs):
     Raises
     ------
     ValueError
-        If the response variable is not binary, if variables in the
+        If the response variable is not binary or has missing values, if variables in the
         formula are not found in data, or if variables contain
         non-numeric values (for predictors).
     
@@ -603,9 +606,11 @@ def logistic(formula: str, data: Optional[pd.DataFrame] = None, **kwargs):
     
     Notes
     -----
+    - Rows with a missing predictor are dropped, and the number dropped is
+      printed. A missing response raises an error.
     - Predicted values are probabilities (between 0 and 1)
     - Coefficients are on the log-odds scale
-    - Use np.exp(model.params) to get odds ratios
+    - Use model.summary(out="odds") to get odds ratios
     - The response variable must have exactly two categories
     
     See Also
@@ -692,6 +697,8 @@ def poisson(formula: str, data: Optional[pd.DataFrame] = None, **kwargs):
     
     Notes
     -----
+    - Rows with a missing value in any variable used in the formula are
+      dropped, and the number dropped is printed.
     - Predicted values are expected counts (can be non-integer)
     - Coefficients are on the log scale
     - Use np.exp(model.params) to get multiplicative effects

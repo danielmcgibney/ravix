@@ -1,6 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
-from typing import Tuple, Any
+from typing import Any, Optional, Tuple
 
 
 def plot_cook(
@@ -10,8 +10,9 @@ def plot_cook(
     xlab: str = "Observation Index",
     ylab: str = "Cook's Distance",
     figsize: Tuple[int, int] = (10, 6),
+    show: bool = True,
     **kwargs
-) -> None:
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
     Plot Cook's Distance for each observation to identify influential points.
 
@@ -29,13 +30,18 @@ def plot_cook(
         Y-axis label.
     figsize : tuple of int, optional
         Figure size passed to matplotlib.
+    show : bool, default=True
+        Display plot immediately; if False, return (fig, ax) for manual control.
     **kwargs
         Additional keyword arguments passed to `matplotlib.axes.Axes.stem`.
 
     Returns
     -------
-    None
-        Displays the Cook's Distance plot.
+    Optional[Tuple[plt.Figure, plt.Axes]]
+        None if show=True, else (fig, ax) tuple
+
+        WARNING: If show=False, caller is responsible for closing the figure
+        to prevent memory leaks. Use plt.close(fig) when done.
     """
 
     # Extract influence diagnostics
@@ -43,8 +49,7 @@ def plot_cook(
     cooks_d: np.ndarray = influence.cooks_distance[0]
 
     # Initialize figure
-    plt.figure(figsize=figsize)
-    ax = plt.gca()
+    fig, ax = plt.subplots(figsize=figsize)
 
     # Stem plot of Cook's Distance values
     ax.stem(
@@ -68,7 +73,8 @@ def plot_cook(
     )
     ax.legend()
 
-    # Render and clean up
-    plt.show()
-    plt.clf()
-    plt.close()
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    return fig, ax

@@ -60,8 +60,9 @@ def barplot(
     agg: Optional[str] = "mean", 
     horizontal: bool = False, 
     figsize: Optional[Tuple[float, float]] = None,
+    show: bool = True,
     **kwargs
-) -> None:
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
     Create bar plots for visualizing aggregated or individual values of variables.
     
@@ -114,13 +115,18 @@ def barplot(
         If True, creates horizontal bar plot.
     figsize : tuple, default=(10, 6)
         Figure size as (width, height) in inches.
+    show : bool, default=True
+        Display plot immediately; if False, return (fig, ax) for manual control.
     **kwargs : dict
         Additional keyword arguments passed to seaborn.barplot().
     
     Returns
     -------
-    None
-        Displays the plot and closes the figure.
+    Optional[Tuple[plt.Figure, plt.Axes]]
+        None if show=True, else (fig, ax) tuple
+
+        WARNING: If show=False, caller is responsible for closing the figure
+        to prevent memory leaks. Use plt.close(fig) when done.
     
     Examples
     --------
@@ -176,7 +182,7 @@ def barplot(
             counts = formula.value_counts(sort=False).rename_axis("Category").reset_index(name="Count")
             return barplot("Count ~ Category", data=counts, color=color,
                            title=title, agg=None, horizontal=horizontal,
-                           figsize=figsize, **kwargs)
+                           figsize=figsize, show=show, **kwargs)
         data = formula.to_frame()
         formula = None
 
@@ -217,7 +223,7 @@ def barplot(
     tick_fontsize  = _theme["tick_fontsize"]
 
     # Create a new figure
-    fig = plt.figure(figsize=figsize)
+    fig, ax = plt.subplots(figsize=figsize)
     try:
     
         if formula is not None:
@@ -308,10 +314,11 @@ def barplot(
                             plt.title(title, fontsize=title_fontsize)
                             plt.tick_params(labelsize=tick_fontsize)
                             plt.tight_layout()
-                            plt.show()
-                            plt.clf()
-                            plt.close()
-                            return
+                            if show:
+                                plt.show()
+                                plt.close(fig)
+                                return None
+                            return fig, ax
 
                         # Single numeric predictor: keep the side-by-side plot, but
                         # say what it shows and how to get Y by X instead.
@@ -473,9 +480,11 @@ def barplot(
         plt.title(title, fontsize=title_fontsize)
         plt.tick_params(labelsize=tick_fontsize)
         plt.tight_layout()
-        plt.show()
-        plt.clf()
-        plt.close()
+        if show:
+            plt.show()
+            plt.close(fig)
+            return None
+        return fig, ax
     except Exception:
         # Don't leave an empty figure open in the notebook when
         # validation or plotting fails partway through

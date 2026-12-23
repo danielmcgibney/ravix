@@ -1,3 +1,5 @@
+import warnings
+
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -69,8 +71,9 @@ def plot_cor(
         X-axis label.
     ylab : str, default=""
         Y-axis label.
-    figsize : tuple, default=(10, 8)
-        Figure size as (width, height) in inches.
+    figsize : tuple, optional
+        Figure size as (width, height) in inches. If None, uses the theme's
+        size, enlarged when there are too many variables for readable text.
     show : bool, default=True
         Display plot immediately; if False, return (fig, ax) for manual control.
     dummy : bool, default=True
@@ -83,6 +86,10 @@ def plot_cor(
         Additional keyword arguments passed to sns.heatmap(), plus optional
         font size overrides (extracted before being passed to heatmap):
         
+        Tick labels and correlation values shrink automatically when there
+        are too many variables to fit. If the names would be smaller than 8 pt,
+        names and values are omitted with a warning. A size given here is used as is.
+
         Font size kwargs (Colab-optimized defaults shown):
           title_fontsize : int, default=10   Plot title
           label_fontsize : int, default=9    Axis labels (xlab/ylab)
@@ -147,7 +154,14 @@ def plot_cor(
     --------
     plots : Scatter plot matrix for visual correlation assessment
     """
-    # Resolve fontsizes: kwargs can override, theme is the default
+    # Resolve fontsizes: kwargs can override, theme is the default. Sizes the
+    # caller does not set are reduced as needed to fit the cells, after the
+    # figure is enlarged if the caller did not set its size.
+    fit = {
+        'grow': figsize is None,
+        'fit_ticks': kwargs.get('tick_fontsize') is None,
+        'fit_annot': kwargs.get('annot_fontsize') is None,
+    }
     _theme = get_theme()
     title_fontsize = kwargs.pop('title_fontsize', _theme['title_fontsize'])
     label_fontsize = kwargs.pop('label_fontsize', _theme['label_fontsize'])
@@ -239,25 +253,25 @@ def plot_cor(
             # Style 1: Circles in upper triangle sized by correlation magnitude
             return _plot_type1(corr_matrix, title, xlab, ylab, figsize, show,
                                title_fontsize, label_fontsize, tick_fontsize, annot_fontsize, cbar_fontsize,
-                               **kwargs)
+                               **fit, **kwargs)
 
         elif style == 2:
             # Style 2: Split triangle - upper (color only), lower (numbers), diagonal (black)
             return _plot_type2(corr_matrix, title, xlab, ylab, figsize, show,
                                title_fontsize, label_fontsize, tick_fontsize, annot_fontsize, cbar_fontsize,
-                               **kwargs)
+                               **fit, **kwargs)
 
         elif style == 3:
             # Style 3: Clean color-only display
             return _plot_type3(corr_matrix, title, xlab, ylab, figsize, show,
                                title_fontsize, label_fontsize, tick_fontsize, cbar_fontsize,
-                               **kwargs)
+                               **fit, **kwargs)
 
         elif style == 4:
             # Style 4: Full annotations with 2 decimals
             return _plot_type4(corr_matrix, title, xlab, ylab, figsize, show,
                                title_fontsize, label_fontsize, tick_fontsize, annot_fontsize, cbar_fontsize,
-                               **kwargs)
+                               **fit, **kwargs)
     finally:
         _clear_temporary_dummy_note(status)
 
@@ -332,9 +346,175 @@ def _apply_tick_fontsizes(ax, tick_fontsize):
         text.set_fontsize(tick_fontsize)
 
 
+_MIN_NAME_FONTSIZE = 8     # variable names are omitted rather than drawn smaller
+_MIN_VALUE_FONTSIZE = 7    # smallest automatic size while the figure can still grow
+_MAX_FIGSIZE = 20              # inches per side
+_MAX_SUGGESTED_FIGSIZE = 50    # inches per side
+
+
+def _largest_fitting_size(texts, dimension, limit, cap=True):
+    """
+    Largest font size at which every text fits within `limit` pixels, up to
+    the current size unless cap=False. `dimension` is "width" or "height" as
+    drawn on screen.
+    """
+    unique = {text.get_text(): text for text in texts}.values()
+    size = texts[0].get_fontsize()
+    largest = max(getattr(text.get_window_extent(), dimension) for text in unique)
+    if largest <= 0:
+        return size
+    scale = limit / largest
+    return size * (min(1.0, scale) if cap else scale)
+
+
+def _grow_figure(fig, ax, n, fit_ticks, fit_annot):
+    """
+    Enlarge the figure so automatic text sizes stay at their minimums or above
+    and sizes set by the caller fit. Never shrinks it, and stops at
+    _MAX_FIGSIZE inches per side.
+    """
+    def needed_cell(texts, dimension, share, fit, minimum=_MIN_NAME_FONTSIZE):
+        size = texts[0].get_fontsize()
+        largest = size / _largest_fitting_size(texts, dimension, 1.0, cap=False)
+        target = min(size, minimum) if fit else size
+        return largest * target / size / share
+
+    x_labels, y_labels = ax.get_xticklabels(), ax.get_yticklabels()
+    for _ in range(4):
+        cell = max(needed_cell(x_labels, "width", 0.95, fit_ticks),
+                   needed_cell(y_labels, "height", 0.95, fit_ticks))
+        if ax.texts:
+            cell = max(cell, needed_cell(ax.texts, "width", 0.85, fit_annot,
+                                         _MIN_VALUE_FONTSIZE))
+        side = 1.01 * n * cell / fig.dpi
+
+        # Add only what the matrix is short of; the margins stay the same
+        width, height = fig.get_size_inches()
+        box = ax.get_position(original=True)
+        new_width = min(width + max(side - box.width * width, 0), max(width, _MAX_FIGSIZE))
+        new_height = min(height + max(side - box.height * height, 0), max(height, _MAX_FIGSIZE))
+        if new_width - width < 0.01 and new_height - height < 0.01:
+            break
+        tick_fontsize = x_labels[0].get_fontsize()
+        fig.set_size_inches(new_width, new_height)
+        fig.tight_layout()
+        _apply_tick_fontsizes(ax, tick_fontsize)
+
+
+def _omit_names_if_too_small(fig, ax, n, cell_width, original_size, original_fontsize, fit_annot):
+    """
+    Remove the variable names, with a warning, when they fit only below
+    _MIN_NAME_FONTSIZE. The figure returns to original_size, since enlarging
+    it did not make the names readable. Correlation values are also removed,
+    as they would be smaller still, and lines are thinned so that they do not
+    cover the cells.
+    """
+    x_labels, y_labels = ax.get_xticklabels(), ax.get_yticklabels()
+    minimum = min(_MIN_NAME_FONTSIZE, original_fontsize)
+    if x_labels[0].get_fontsize() >= minimum:
+        return
+
+    # The fitted size leaves some slack, so check whether the minimum also fits
+    _apply_tick_fontsizes(ax, minimum)
+    fig.tight_layout()
+    _apply_tick_fontsizes(ax, minimum)
+    needed = max(max(text.get_window_extent().width for text in x_labels),
+                 max(text.get_window_extent().height for text in y_labels))
+    if needed <= cell_width():
+        return
+
+    omitted = "Variable names"
+    if fit_annot and ax.texts:
+        omitted += " and correlation values"
+        for text in list(ax.texts):
+            text.remove()
+
+    # Find a size at which the names fit by trying sizes, since the margins and
+    # colorbar change with the figure
+    side = 1.01 * n * needed / 0.95 / fig.dpi
+    trial = np.ceil(original_size)
+    while trial.max() <= _MAX_SUGGESTED_FIGSIZE:
+        fig.set_size_inches(trial)
+        for _ in range(3):
+            fig.tight_layout()
+            _apply_tick_fontsizes(ax, minimum)
+        short = side - np.array(ax.get_position(original=True).size) * trial
+        if short.max() <= 0:
+            advice = f"increase figsize to about ({trial[0]:.0f}, {trial[1]:.0f}) or plot"
+            break
+        trial += np.ceil(np.maximum(short, 0))
+    else:
+        advice = "plot"
+
+    ax.set_xticks([])
+    ax.set_yticks([])
+    fig.set_size_inches(original_size)
+    fig.tight_layout()
+    # Lines are always drawn at least one pixel wide, so small cells get none
+    thin = 0.1 * cell_width() * 72 / fig.dpi if cell_width() >= 5 else 0
+    for artist in [ax.collections[0], *ax.patches]:
+        artist.set_linewidth(min(np.max(artist.get_linewidth()), thin))
+    warnings.warn(
+        f"{omitted} are omitted because they would be smaller than {minimum:g} pt. "
+        f"To show them, {advice} fewer variables.",
+        UserWarning, stacklevel=5)
+
+
+def _fit_text_to_cells(fig, ax, n, grow, fit_ticks, fit_annot):
+    """
+    Prevent overlapping tick labels and correlation values.
+
+    The figure is enlarged first when `grow` is True. Remaining overlap is
+    removed by shrinking text; text is never enlarged. Tick labels are fitted
+    first because smaller labels leave more room for the matrix, and
+    therefore for the values. Names that would be too small are omitted.
+    """
+    # Shapes and values are inside the cells, so the layout can ignore them.
+    # Measuring them each time is slow for a large matrix.
+    for artist in [*ax.patches, *(ax.texts if fit_annot else [])]:
+        artist.set_in_layout(False)
+
+    original_size = tuple(fig.get_size_inches())
+    original_fontsize = ax.get_xticklabels()[0].get_fontsize()
+    if fit_ticks and fit_annot:
+        # Enlarging is pointless if the names do not fit at the maximum size
+        limit = _MAX_FIGSIZE * fig.dpi / n
+        largest = _largest_fitting_size(ax.get_yticklabels(), "height", limit)
+        grow = grow and largest >= min(_MIN_NAME_FONTSIZE, original_fontsize)
+    if grow:
+        _grow_figure(fig, ax, n, fit_ticks, fit_annot)
+
+    def cell_width():
+        ax.apply_aspect()    # square cells are otherwise only set when drawn
+        return ax.get_window_extent().width / n
+
+    x_labels, y_labels = ax.get_xticklabels(), ax.get_yticklabels()
+    if fit_ticks:
+        for _ in range(5):
+            limit = 0.95 * cell_width()
+            size = min(_largest_fitting_size(x_labels, "width", limit),
+                       _largest_fitting_size(y_labels, "height", limit))
+            if size >= x_labels[0].get_fontsize():
+                break
+            _apply_tick_fontsizes(ax, size)
+            fig.tight_layout()
+            _apply_tick_fontsizes(ax, size)
+        _omit_names_if_too_small(fig, ax, n, cell_width, original_size, original_fontsize, fit_annot)
+
+    if fit_annot and ax.texts:
+        # Repeat because small text is measured in whole pixels in some
+        # Matplotlib versions, so its width is not proportional to its size
+        for _ in range(5):
+            size = _largest_fitting_size(ax.texts, "width", 0.85 * cell_width())
+            if size >= ax.texts[0].get_fontsize():
+                break
+            for text in ax.texts:
+                text.set_fontsize(size)
+
+
 def _plot_type1(corr_matrix, title, xlab, ylab, figsize, show,
                 title_fontsize, label_fontsize, tick_fontsize, annot_fontsize, cbar_fontsize,
-                **kwargs):
+                grow=False, fit_ticks=True, fit_annot=True, **kwargs):
     """Type 1: Circles sized by magnitude in upper triangle."""
     n = len(corr_matrix)
     
@@ -420,6 +600,7 @@ def _plot_type1(corr_matrix, title, xlab, ylab, figsize, show,
 
     plt.tight_layout()
     _apply_tick_fontsizes(ax, tick_fontsize)  # force size after auto-scaling
+    _fit_text_to_cells(fig, ax, len(corr_matrix), grow, fit_ticks, fit_annot)
     if show:
         plt.show()
         plt.close(fig)
@@ -429,7 +610,7 @@ def _plot_type1(corr_matrix, title, xlab, ylab, figsize, show,
 
 def _plot_type2(corr_matrix, title, xlab, ylab, figsize, show,
                 title_fontsize, label_fontsize, tick_fontsize, annot_fontsize, cbar_fontsize,
-                **kwargs):
+                grow=False, fit_ticks=True, fit_annot=True, **kwargs):
     """Type 2: Split triangle with upper color-only, lower bold numbers (no color), black diagonal."""
     n = len(corr_matrix)
     
@@ -497,6 +678,7 @@ def _plot_type2(corr_matrix, title, xlab, ylab, figsize, show,
 
     plt.tight_layout()
     _apply_tick_fontsizes(ax, tick_fontsize)  # force size after auto-scaling
+    _fit_text_to_cells(fig, ax, len(corr_matrix), grow, fit_ticks, fit_annot)
     if show:
         plt.show()
         plt.close(fig)
@@ -506,7 +688,7 @@ def _plot_type2(corr_matrix, title, xlab, ylab, figsize, show,
 
 def _plot_type3(corr_matrix, title, xlab, ylab, figsize, show,
                 title_fontsize, label_fontsize, tick_fontsize, cbar_fontsize,
-                **kwargs):
+                grow=False, fit_ticks=True, fit_annot=True, **kwargs):
     """Type 3: Clean color-only display, no annotations."""
     fig, ax = plt.subplots(figsize=figsize)
     
@@ -548,6 +730,7 @@ def _plot_type3(corr_matrix, title, xlab, ylab, figsize, show,
 
     plt.tight_layout()
     _apply_tick_fontsizes(ax, tick_fontsize)  # force size after auto-scaling
+    _fit_text_to_cells(fig, ax, len(corr_matrix), grow, fit_ticks, fit_annot)
     if show:
         plt.show()
         plt.close(fig)
@@ -557,7 +740,7 @@ def _plot_type3(corr_matrix, title, xlab, ylab, figsize, show,
 
 def _plot_type4(corr_matrix, title, xlab, ylab, figsize, show,
                 title_fontsize, label_fontsize, tick_fontsize, annot_fontsize, cbar_fontsize,
-                **kwargs):
+                grow=False, fit_ticks=True, fit_annot=True, **kwargs):
     """Type 4: Full annotations with 2 decimals everywhere."""
     n = len(corr_matrix)
     
@@ -611,6 +794,7 @@ def _plot_type4(corr_matrix, title, xlab, ylab, figsize, show,
 
     plt.tight_layout()
     _apply_tick_fontsizes(ax, tick_fontsize)  # force size after auto-scaling
+    _fit_text_to_cells(fig, ax, len(corr_matrix), grow, fit_ticks, fit_annot)
     if show:
         plt.show()
         plt.close(fig)

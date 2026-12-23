@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.1.0 - 2026-12-22
+
+### Added
+- Added a `stats` group with hypothesis tests and confidence intervals for means and proportions, chi-square tests, and one-way ANOVA with pairwise comparisons. All nine functions print results by default and return a dictionary only with `return_dict=True`. The functions for means also print how many rows, pairs, or values were dropped because they are missing.
+- Added `t_test()` and `z_test()` for one-sample, two-sample, and paired tests of means. Both accept data, a formula such as `"spend ~ group"`, or summary statistics (`xbar`, `s` or `sigma`, and `n`). Two-sample t-tests use Welch by default, or pooled variances with `equal_var=True`. One-sample tests warn when `mu` is omitted and 0 is used.
+- Added `prop_test()` for one proportion or the difference between two.
+- Added confidence intervals `t_ci()`, `z_ci()`, and `prop_ci()`, which accept the same inputs as the matching tests. `prop_ci()` uses the Wilson interval by default (Newcombe's interval for two proportions); `method="simple"` gives the textbook formula.
+- Added `chisq_test()` for chi-square tests of independence (a two-way table) and goodness-of-fit (one list of counts, with optional proportions `p`). Expected counts are included with `return_dict=True`. Yates' correction for 2x2 tables is off by default and available with `correct=True`.
+- Added `anova_test()` for one-way ANOVA. Welch's ANOVA is the default, and `equal_var=True` gives the classical F-test.
+- Added `tukey()` for pairwise comparisons of group means. Games-Howell is the default, and `equal_var=True` gives Tukey's HSD.
+- Added `summary(out="odds")` for odds ratios with confidence intervals from logistic models.
+- Added `confusion()` for a confusion matrix with accuracy, sensitivity, specificity, and precision, and `roc()` for the ROC curve and AUC of a logistic model.
+- `compare()` now accepts two nested logistic models and uses a likelihood-ratio chi-square test. The partial F-test for OLS models is unchanged. Comparing models of different types raises an error.
+- `plot()` now accepts a logistic model and draws a binned residual plot.
+- `plot()` now accepts a Poisson model and plots Pearson residuals.
+- Added `show` to `boxplot()`, `barplot()`, `plot_cook()`, `plot_bsr()`, and `box_cox()`. With `show=False`, it returns `(fig, ax)`, as in `plot()`, `hist()`, `qq()`, `plot_cor()`, and `plot_intervals()`. Previously, passing `show` raised an error.
+- Added ten datasets: `ab_test.csv`, `decision_times.csv`, `email_campaign.csv`, `email_campaign_2.csv`, `freight_invoices.csv`, `handling_times.csv`, `orders.csv`, `software_pilot.csv`, `store_ratings.csv`, and `workweek.csv`.
+- Documented the new functions in `HELP.md` and `README.md`.
+
+### Changed
+- `hist()` and `qq()` now explain why they do not apply to a logistic or Poisson model, and suggest `plot()`.
+
+### Fixed
+- Fixed missing categories being treated as the baseline category in `ols()`, `logistic()`, `poisson()`, `bsr()`, and `stepwise()`. Rows with a missing category are now dropped. **Results change for data with missing categories.**
+- Fixed interactions with a categorical predictor, such as `X*Group`, when the row labels were not 0, 1, 2, and so on. Shuffled rows gave wrong coefficients without an error, and filtered rows gave a misleading error. **Results change for shuffled data.**
+- Fixed `ols()`, `poisson()`, and `stepwise()` raising errors, and `bsr()` giving no message, when a numeric variable had missing values. These functions and `logistic()` now drop rows with a missing value in any variable used in the formula and print how many. `bsr()` and `stepwise()` drop rows once, using all candidate variables. `logistic()` still raises an error for a missing response.
+- Fixed `predict()` returning the baseline prediction for a missing or unknown category. A missing category now gives `NaN`, and an unknown category raises an error that lists the valid categories.
+- Fixed `vif()` raising an error for a fitted model. With a formula, `vif()` now drops incomplete rows and prints how many.
+- `xy_split()` and plots that use a formula no longer count a missing category as the baseline category.
+- Fixed `box_cox()` ignoring the predictors. It chose the transformation that made the response itself closest to normal, rather than the errors of the regression. It now matches `boxCox()` in R's `car` package. The confidence limits are also exact, rather than the nearest of 100 values. **The plot and the best lambda change for most models.**
+- Fixed `shapiro()` reporting "Non-normal" for data with a missing or infinite value, because the p-value was `NaN`. Missing values are now dropped and counted, and infinite values raise an error. **Results change for data with missing values.**
+- Fixed unclear errors from `shapiro()`, `ncv()`, and `bp()` for logistic and Poisson models. The errors now explain that the test does not apply.
+- Fixed `box_cox()` running on a Poisson model, and suggesting that a constant be added to the response of a logistic model. It now raises an error that explains why a transformation does not apply.
+- Fixed infinite values in models. An infinite response gave infinite coefficients in `ols()` and `stepwise()` without an error, an infinite predictor could be left out by `bsr()` without a message, and other cases gave unclear errors. All model functions and `vif()` with a formula now raise an error that names the variable.
+- Fixed `plot()`, `hist()`, and `qq()` ignoring `show=False` when drawing multiple panels. They now return the figure and an array of axes.
+- Fixed overlapping text in `plot_cor()` with many variables: when `figsize` is not given, the figure is enlarged (up to 20 inches per side) to keep the text readable; otherwise, tick labels and correlation values shrink to fit the cells. If the variable names would be smaller than 8 pt, names and values are omitted, with a warning that suggests a larger `figsize`. Plots whose text already fits, and sizes set with `tick_fontsize` or `annot_fontsize`, are unchanged.
+- Fixed `plot_bsr()` ignoring `figsize` for the default `"predictors"` plot.
+- Fixed `plot_bsr()` raising an error when `marker` was given for a line plot or `width` for a bar plot.
+- Fixed the package description in `ravix/__init__.py` so it is recognized as a docstring and shown by `help(ravix)`.
+- Fixed the broken textbook link in `README.md`.
+
+### Tests and compatibility
+- SciPy 1.7 or later is now required, for `tukey()`.
+- Seaborn 0.13 or later is now required. `boxplot()` and `barplot()` raise errors on older versions.
+- Added `test_regression_1_1_0.py` (472 tests) covering plots, missing data, group comparisons, logistic and Poisson tools, diagnostics, hypothesis tests, and confidence intervals. The statistical results are compared with SciPy, statsmodels, and hand calculations.
+- Validated the updated source with 769 passing tests: 64 textbook compatibility cases and 705 other cases, on Matplotlib 3.10 with Pandas 2.2 and Matplotlib 3.11 with Pandas 3.1.
+
 ## 1.0.4 - 2026-10-24
 
 ### Fixed

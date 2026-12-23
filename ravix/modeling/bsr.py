@@ -50,12 +50,21 @@ def bsr(
     -------
     statsmodels model
         Best fitted model with selection results available through ``model.bsr``.
+
+    Notes
+    -----
+    Rows with a missing value in the response or any candidate predictor are
+    dropped once, before the search, so every model is compared on the same
+    rows. The number dropped is printed. With ``method="logistic"``, a missing
+    response raises an error.
     """
     categorical_levels = {}
     Y, X = parse_formula(
         formula,
         data,
         categorical_levels=categorical_levels,
+        drop_missing=True,
+        require_response=method == "logistic",
     )
 
     actual_predictors = [

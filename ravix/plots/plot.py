@@ -16,6 +16,8 @@ from ravix.plots._utils import (
     _all_color_like,
     _get_residuals,
     _detect_model_type,
+    _is_logistic,
+    _is_poisson,
 )
 
 # ======================================================================
@@ -44,6 +46,8 @@ def plot(
       - Single X–Y scatter plots
       - Scatter plot matrix (pairplot) for multiple variables
       - Residual diagnostic plot for fitted models
+      - Binned residual plot for fitted logistic models
+      - Pearson residual plot for fitted Poisson models
 
     Parameters
     ----------
@@ -83,6 +87,7 @@ def plot(
     -------
     Optional[Tuple[plt.Figure, plt.Axes]]
         None if show=True, else (fig, ax) tuple
+        For a scatter plot matrix, ax is a 2-D array of axes, one per panel.
         
         WARNING: If show=False, caller is responsible for closing the figure
         to prevent memory leaks. Use plt.close(fig) when done.
@@ -122,6 +127,13 @@ def plot(
     - Formula strings can be parsed with data=None if your parse_formula supports
       environment lookup, but providing data is recommended.
     - Use abline() to add regression lines to scatter plots in a layered fashion
+    - For a logistic model, observations are sorted by fitted probability and
+      divided into about sqrt(n) bins. Each point shows the average residual and
+      average fitted probability in a bin. If the model is adequate, about 95%
+      of the points are within the dashed lines, at 2 standard errors.
+    - For a Poisson model, Pearson residuals are plotted by default. They are
+      divided by the standard deviation the model implies, so most should be
+      between -2 and 2. Use res="response" for observed minus fitted counts.
     """
     # Better guidance for unsupported inputs
     # Allow arrays/Series that have .resid (duck-typed fitted models)
@@ -141,8 +153,32 @@ def plot(
     # Normalize res parameter once at entry (this is the only entry point to _plot_res)
     res_normalized = str(res).lower().strip()
 
+    # Case 0: fitted logistic model → binned residuals
+    if _is_logistic(input_data):
+        if res_normalized not in ("resid", "response"):
+            raise ValueError("The residual plot of a logistic model supports only res='resid'.")
+        return _plot_binned_res(
+            input_data,
+            color=_coerce_color_str(color, default="blue"),
+            title=title if title else "Binned Residual Plot",
+            xlab=xlab if xlab else "Average fitted probability",
+            ylab=ylab if ylab else "Average residual",
+            psize=psize,
+            alpha=alpha,
+            figsize=figsize,
+            show=show,
+            **kwargs,
+        )
+
     # Case 1: fitted model input → residual diagnostics
-    if hasattr(input_data, "resid"):
+    poisson = _is_poisson(input_data)
+    if poisson:
+        # Raw residuals spread out as the mean grows even if the model is
+        # correct, so the default is Pearson residuals
+        if res_normalized == "resid":
+            res_normalized = "pearson"
+        title = title or f"{res_normalized.title()} Residual Plot"
+    if poisson or hasattr(input_data, "resid"):
         return _plot_res(
             input_data,
             res=res_normalized,
@@ -175,16 +211,16 @@ def plot(
                 **kwargs,
             )
 
-        _plots(
+        return _plots(
             input_data,
             color=color,
             lines=lines,
             title=title if title else "Scatter Plot Matrix",
             figsize=figsize,
             diag=diag,
+            show=show,
             **kwargs,
         )
-        return None
 
     # Case 3: Formula input
     if isinstance(input_data, str):
@@ -204,16 +240,16 @@ def plot(
 
         if Y_out is None:
             # No LHS (e.g. "~ X1 + X2") — treat all RHS columns as the variables to plot
-            _plots(
+            return _plots(
                 X_out,
                 color=color,
                 lines=lines,
                 title=title if title else "Scatter Plot Matrix",
                 figsize=figsize,
                 diag=diag,
+                show=show,
                 **kwargs,
             )
-            return None
 
         if X_out.shape[1] == 1:
             y_name = Y_out.name if isinstance(Y_out, pd.Series) else "Y"
@@ -236,16 +272,16 @@ def plot(
         y_name = Y_out.name if isinstance(Y_out, pd.Series) else "Y"
         Y_series = Y_out if isinstance(Y_out, pd.Series) else pd.Series(Y_out, name=y_name, index=X_out.index)
         plot_data = pd.concat([Y_series, X_out], axis=1)
-        _plots(
+        return _plots(
             plot_data,
             color=color,
             lines=lines,
             title=title if title else "Scatter Plot Matrix",
             figsize=figsize,
             diag=diag,
+            show=show,
             **kwargs,
         )
-        return None
 
     raise TypeError("plot() expects a formula string, a pandas DataFrame, or a fitted regression model.")
 
@@ -448,8 +484,9 @@ def _plots(
     title: str = "Scatter Plot Matrix",
     figsize: Optional[Tuple[float, float]] = None,
     diag: str = "label",
+    show: bool = True,
     **kwargs
-) -> None:
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
     Scatter plot matrix with full control over diagonal panels and typography.
 
@@ -630,8 +667,11 @@ def _plots(
 
     plt.suptitle(title, fontsize=TITLE_FONTSIZE, fontweight="bold")
     plt.tight_layout(pad=0.4, h_pad=0.3, w_pad=0.3, rect=[0, 0, 1, 0.97])
-    plt.show()
-    plt.close(fig)
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    return fig, axes
 
 
 
@@ -788,6 +828,71 @@ def _plot_res(
         plt.close(fig)
         return None
     return fig, ax
+
+def _bin_residuals(fitted: np.ndarray, residuals: np.ndarray) -> pd.DataFrame:
+    """
+    Average fitted probability and residual in bins of about equal size, with
+    the standard error of each average residual.
+    """
+    n = len(fitted)
+    if n >= 100:
+        count = int(np.sqrt(n))
+    else:
+        count = min(10, max(1, n // 2))
+    # Equal fitted probabilities stay in the same bin, so there can be fewer bins
+    cuts = np.unique([part[0] for part in np.array_split(np.sort(fitted), count)[1:]])
+    frame = pd.DataFrame({
+        "fitted": fitted,
+        "residual": residuals,
+        "variance": fitted * (1 - fitted),
+    })
+    grouped = frame.groupby(np.searchsorted(cuts, fitted, side="right"))
+    bins = grouped[["fitted", "residual"]].mean()
+    # The variance of a 0/1 outcome is p(1 - p). The sample variance would be
+    # near 0 in a bin where almost every outcome is the same.
+    bins["se"] = np.sqrt(grouped["variance"].sum()) / grouped.size()
+    return bins
+
+
+def _plot_binned_res(
+    model,
+    color: str,
+    title: str,
+    xlab: str,
+    ylab: str,
+    psize: int,
+    alpha: float,
+    figsize: Tuple[float, float],
+    show: bool,
+    **kwargs
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
+    """Binned residual plot for a fitted logistic model."""
+    bins = _bin_residuals(np.asarray(model.fittedvalues, dtype=float),
+                          np.asarray(model.resid_response, dtype=float))
+    _theme = get_theme()
+
+    fig, ax = plt.subplots(figsize=figsize)
+    sns.scatterplot(x=bins["fitted"].to_numpy(), y=bins["residual"].to_numpy(), color=color,
+                    s=psize, alpha=alpha, ax=ax, **kwargs)
+    ax.axhline(0, color="gray", linestyle="--", linewidth=1.5, alpha=0.8)
+    ax.plot(bins["fitted"], 2 * bins["se"], color="red", linestyle="--", linewidth=1.5,
+            label="±2 standard errors")
+    ax.plot(bins["fitted"], -2 * bins["se"], color="red", linestyle="--", linewidth=1.5)
+
+    ax.set_xlabel(xlab, fontsize=_theme["label_fontsize"])
+    ax.set_ylabel(ylab, fontsize=_theme["label_fontsize"])
+    ax.set_title(title, fontsize=_theme["title_fontsize"])
+    ax.tick_params(labelsize=_theme["tick_fontsize"])
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="best", framealpha=0.9)
+
+    plt.tight_layout()
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    return fig, ax
+
 
 # ======================================================================
 # Model diagnostics helpers

@@ -15,7 +15,8 @@ boxplot
 hist
     Create histograms for variables or model residuals.
 plot
-    Create scatter plots, scatterplot matrices, or residual plots.
+    Create scatter plots, scatterplot matrices, or residual plots, including
+    binned residual plots for logistic models.
 plot_bsr
     Visualize best subset regression results.
 plot_cor
@@ -27,6 +28,8 @@ plot_intervals
     Visualize confidence or prediction intervals.
 qq
     Create Q-Q plots for normality assessment.
+roc
+    Plot the ROC curve of a logistic model.
 viz
     Route to an appropriate Ravix plotting function using a unified interface.
 """
@@ -44,6 +47,7 @@ from .plot_cor import plot_cor
 from .plot_cook import plot_cook
 from .plot_intervals import plot_intervals
 from .qq import qq
+from .roc import roc
 from .viz import viz
 
 # Theme system
@@ -63,6 +67,7 @@ __all__ = [
     "plot_cook",
     "plot_intervals",
     "qq",
+    "roc",
 
     # Main plotting interface
     "viz",

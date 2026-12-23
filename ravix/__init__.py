@@ -1,5 +1,3 @@
-from ._version import __version__
-
 """
 Ravix Package
 =============
@@ -7,19 +5,25 @@ Applied modeling and visualization for business analytics.
 
 Root exports are intentionally kept small and user-facing:
 - Modeling: OLS, logistic, and Poisson regression with prediction, intervals,
-  robust inference, nested-model comparison, and model-selection utilities
+  robust inference, nested-model comparison, classification results, and
+  model-selection utilities
 - Plots: high-level plotting functions
 - Diagnostics: regression diagnostic tests
+- Stats: hypothesis tests and confidence intervals for means and proportions,
+  one-way ANOVA, pairwise comparisons, and chi-square tests
 - Transforms: data-transformation utilities
 - Helpers: bundled-data access
 
 Advanced/internal helpers remain available under Ravix submodules.
 """
 
+from ._version import __version__
+
 # --- Modeling (public surface) ---
 from .modeling import (
     bsr,
     compare,
+    confusion,
     fit,
     intervals,
     logistic,
@@ -44,6 +48,7 @@ from .plots import (
     plot_cook,
     plot_intervals,
     qq,
+    roc,
     viz,
 )
 
@@ -53,6 +58,19 @@ from .diagnostics import (
     ncv,
     shapiro,
     vif,
+)
+
+# --- Stats ---
+from .stats import (
+    anova_test,
+    chisq_test,
+    prop_ci,
+    prop_test,
+    t_ci,
+    t_test,
+    tukey,
+    z_ci,
+    z_test,
 )
 
 # --- Transforms ---
@@ -68,6 +86,7 @@ __all__ = [
     # Modeling
     "bsr",
     "compare",
+    "confusion",
     "fit",
     "intervals",
     "logistic",
@@ -85,6 +104,17 @@ __all__ = [
     "shapiro",
     "vif",
 
+    # Stats
+    "anova_test",
+    "chisq_test",
+    "prop_ci",
+    "prop_test",
+    "t_ci",
+    "t_test",
+    "tukey",
+    "z_ci",
+    "z_test",
+
     # Transforms
     "box_cox",
 
@@ -99,6 +129,7 @@ __all__ = [
     "plot_cook",
     "plot_intervals",
     "qq",
+    "roc",
     "viz",
 
     # Helpers

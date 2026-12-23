@@ -7,6 +7,8 @@ Ravix is a Python package for regression analysis and data visualization. It pro
 - Model fitting and prediction with convenient formula notation
 - Streamlined code for plotting (boxplot, histogram, scatter plot, etc.)
 - Regression analysis diagnostic tools
+- Hypothesis tests and confidence intervals for means and proportions, one-way ANOVA, and chi-square tests
+- Odds ratios, classification results, and ROC curves for logistic regression
 - Integration with popular libraries like `pandas` and `statsmodels`
 
 ## Installation
@@ -38,7 +40,7 @@ import ravix
 ravix.get_data()
 ```
 
-See [Applied Linear Regression for Business Analytics with Python](www.businessregression.com) for details regarding these datasets.  Sample import example:
+See [Applied Linear Regression for Business Analytics with Python](https://www.businessregression.com) for details regarding these datasets.  Sample import example:
 
 ```python
 import ravix
@@ -66,11 +68,14 @@ Summary types are specified using the `out` argument.  Different summaries are a
 * R
 * ANOVA
 * coefficients (coef)
+* odds ratios (odds), for logistic models
 
 ```python
 # Generate a model summary
 model.summary()
 ```
+
+Rows with a missing value in any variable used in the formula are dropped, and the number dropped is printed.
 
 ### Making Predictions
 
@@ -83,6 +88,20 @@ ravix.predict(model, df)
 # Produce fitted values
 ravix.predict(model)
 ```
+
+### Logistic Regression
+
+```python
+churn = ravix.get_data("salary_churn.csv")
+model = ravix.logistic("Churn ~ Salary", data=churn)
+
+model.summary(out="odds")    # Odds ratios
+ravix.confusion(model)       # Confusion matrix, accuracy, sensitivity, and specificity
+ravix.roc(model)             # ROC curve and AUC
+ravix.plot(model)            # Binned residual plot
+```
+
+Use `ravix.compare(reduced, full)` for a likelihood-ratio test of two nested logistic models.
 
 ### General Plotting
 
@@ -107,6 +126,53 @@ ravix.plot(df)
 # Correlation Plot
 ravix.plot_cor(df)
 ```
+
+### Hypothesis Tests and Confidence Intervals
+
+Tests and confidence intervals are available for means and proportions, with one sample, two samples, or paired data (means only).
+
+| | Test | Confidence interval |
+|---|---|---|
+| Mean, unknown population standard deviation | `t_test` | `t_ci` |
+| Mean, known population standard deviation | `z_test` | `z_ci` |
+| Proportion | `prop_test` | `prop_ci` |
+| Counts in categories | `chisq_test` | |
+| Means of two or more groups | `anova_test` | `tukey`, for each pair |
+
+```python
+toys = ravix.get_data("marketing_toys.csv")
+
+# One-sample t-test and confidence interval
+ravix.t_test(toys.Sales, mu=690)
+ravix.t_ci(toys.Sales)
+
+# Two-sample t-test (Welch) with a formula
+ravix.t_test("Sales ~ Toy", data=toys)
+
+# Summary statistics in place of data
+ravix.t_test(mu=50, xbar=52, s=8, n=30)
+ravix.z_test(mu=50, xbar=52, sigma=8, n=30)
+ravix.t_test(xbar=[52, 48], s=[8, 12], n=[30, 22])
+
+# One proportion: 58 successes in 100 trials
+ravix.prop_test(58, 100, p=0.5)
+ravix.prop_ci(58, 100)                     # Wilson interval
+ravix.prop_ci(58, 100, method="simple")    # Textbook formula
+
+# Two proportions
+ravix.prop_test([58, 45], [100, 100])
+
+# Chi-square tests of independence and goodness-of-fit
+ravix.chisq_test([[30, 20], [25, 45]])
+ravix.chisq_test([45, 32, 23], p=[0.40, 0.35, 0.25])
+
+# One-way ANOVA (Welch) and pairwise comparisons (Games-Howell)
+strategies = ravix.get_data("marketing_strategies.csv")
+ravix.anova_test("Revenue ~ Strategy", data=strategies)
+ravix.tukey("Revenue ~ Strategy", data=strategies)
+```
+
+Results are printed by default. Use `return_dict=True` to return them as a dictionary instead.
 
 ## Contributing
 

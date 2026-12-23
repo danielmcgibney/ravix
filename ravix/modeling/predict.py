@@ -333,6 +333,10 @@ def predict(model, newX=None, interval=None, level=None, alpha=None, scale="mode
 
     Notes
     -----
+    A row with a missing predictor value has a missing (NaN) prediction. A
+    category that was not in the data used to fit the model raises a
+    ValueError.
+
     New data is encoded one of two ways, chosen automatically:
 
     - **Model has a stored formula** (the usual case for ``ols()``,

@@ -1,25 +1,30 @@
-"""Nested OLS model comparison for Ravix."""
+"""Nested model comparison for Ravix."""
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
 from .format_utils import format_pvalue, format_r_style, format_sigfigs, significance_code
+from .summary import _get_model_type
 
 
 def compare(model1, model2, format="text"):
     """
-    Compare two nested OLS models using a partial F-test.
+    Compare two nested OLS or logistic models.
+
+    OLS models are compared with a partial F-test, and logistic models with a
+    likelihood-ratio chi-square test.
 
     The models may be supplied in either order. Ravix automatically identifies
     the reduced and full models from their residual degrees of freedom, verifies
     that the models are nested and were fitted to the same response observations,
-    and then performs the classical partial F-test.
+    and then performs the test.
 
     Parameters
     ----------
-    model1, model2 : Ravix OLS results
-        Two nested OLS models fitted to the same response observations.
+    model1, model2 : Ravix OLS or logistic results
+        Two nested models of the same type, fitted to the same response
+        observations.
     format : {"text", "latex", "dataframe", "df"}, default="text"
         Output format. ``"text"`` prints a formatted model-comparison table.
         ``"latex"`` returns a booktabs-style LaTeX table string (requires
@@ -40,6 +45,10 @@ def compare(model1, model2, format="text"):
     jointly improve fit relative to the reduced model. It is the classical OLS
     test and uses the full model's residual mean square as the denominator.
 
+    The likelihood-ratio test does the same for logistic models. The statistic
+    is twice the difference in log-likelihoods, with degrees of freedom equal
+    to the number of additional parameters.
+
     Examples
     --------
     >>> reduced = ravix.ols("Sales ~ Price", data=df)
@@ -55,16 +64,21 @@ def compare(model1, model2, format="text"):
             f"got '{format}'"
         )
 
-    _validate_ols_model(model1, "model1")
-    _validate_ols_model(model2, "model2")
+    logistic = [_get_model_type(model) == "logit" for model in (model1, model2)]
+    if not any(logistic):
+        _validate_ols_model(model1, "model1")
+        _validate_ols_model(model2, "model2")
+    elif not all(logistic):
+        raise TypeError("compare() requires two models of the same type.")
     _validate_same_response(model1, model2)
 
     # The reduced model has more residual degrees of freedom because it uses
     # fewer independently estimated regression coefficients.
     if np.isclose(model1.df_resid, model2.df_resid):
+        test = "likelihood-ratio test" if all(logistic) else "partial F-test"
         raise ValueError(
-            "The models have the same residual degrees of freedom. A partial "
-            "F-test requires a reduced model and a larger nested full model."
+            f"The models have the same residual degrees of freedom. A {test} "
+            "requires a reduced model and a larger nested full model."
         )
 
     if model1.df_resid > model2.df_resid:
@@ -78,6 +92,41 @@ def compare(model1, model2, format="text"):
     if df_diff <= 0:
         raise ValueError("The full model must estimate more parameters than the reduced model.")
 
+    if all(logistic):
+        table = _likelihood_ratio_table(reduced, full, df_diff)
+    else:
+        table = _partial_f_table(reduced, full, df_diff)
+
+    if output_format in {"dataframe", "df"}:
+        return table
+
+    if output_format == "latex":
+        return _format_latex(table)
+
+    print(_format_text(table, reduced, full))
+    return None
+
+
+def _likelihood_ratio_table(reduced, full, df_diff):
+    """Likelihood-ratio chi-square test for nested logistic models."""
+    # Apart from rounding error, the full model has the larger log-likelihood
+    chi_square = max(0.0, 2 * float(full.llf - reduced.llf))
+    p_value = float(stats.chi2.sf(chi_square, df_diff))
+    return pd.DataFrame(
+        {
+            "Residual df": [float(reduced.df_resid), float(full.df_resid)],
+            "Log-Likelihood": [float(reduced.llf), float(full.llf)],
+            "df Difference": [np.nan, df_diff],
+            "Chi-Square": [np.nan, chi_square],
+            "p-value": [np.nan, p_value],
+            "Signif.": ["", significance_code(p_value)],
+        },
+        index=["Reduced", "Full"],
+    )
+
+
+def _partial_f_table(reduced, full, df_diff):
+    """Classical partial F-test for nested OLS models."""
     sse_reduced = float(np.sum(np.asarray(reduced.resid, dtype=float) ** 2))
     sse_full = float(np.sum(np.asarray(full.resid, dtype=float) ** 2))
     sum_sq = sse_reduced - sse_full
@@ -100,7 +149,7 @@ def compare(model1, model2, format="text"):
     f_stat = (sum_sq / df_diff) / mse_full
     p_value = float(stats.f.sf(f_stat, df_diff, full.df_resid))
 
-    table = pd.DataFrame(
+    return pd.DataFrame(
         {
             "Residual df": [float(reduced.df_resid), float(full.df_resid)],
             "SSE": [sse_reduced, sse_full],
@@ -113,29 +162,20 @@ def compare(model1, model2, format="text"):
         index=["Reduced", "Full"],
     )
 
-    if output_format in {"dataframe", "df"}:
-        return table
-
-    if output_format == "latex":
-        return _format_latex(table)
-
-    print(_format_text(table, reduced, full))
-    return None
-
 
 def _validate_ols_model(model, name):
     """Validate that an object is an OLS regression result suitable for comparison."""
-    required = ("model", "resid", "df_resid", "params")
+    required = ("model", "df_resid", "params")
     missing = [attr for attr in required if not hasattr(model, attr)]
     if missing:
         raise TypeError(
-            f"{name} is not a fitted OLS model. Missing attributes: {', '.join(missing)}."
+            f"{name} is not a fitted model. Missing attributes: {', '.join(missing)}."
         )
 
     model_type = getattr(model, "model_type", None)
     statsmodels_name = model.model.__class__.__name__.lower()
     if model_type not in (None, "ols") or statsmodels_name != "ols":
-        raise TypeError("compare() currently supports OLS models only.")
+        raise TypeError("compare() supports OLS and logistic models only.")
 
 
 def _validate_same_response(model1, model2):
@@ -184,7 +224,11 @@ def _validate_nested(reduced, full):
 
 def _format_text(table, reduced, full):
     """Create summary-style plain-text output for a nested-model comparison."""
+    logistic = "Chi-Square" in table.columns
     width = 88
+    # Widths of the fit, df Diff, Sum Sq, and statistic columns. Logistic
+    # models have no sum of squares, so the other columns share its width.
+    widths = (22, 12, 0, 16) if logistic else (14, 10, 14, 12)
     lines = [
         "Nested Model Comparison",
         "=" * width,
@@ -202,10 +246,10 @@ def _format_text(table, reduced, full):
     header = (
         f"{'Model':<10}"
         f"{'Residual df':>13}"
-        f"{'SSE':>14}"
-        f"{'df Diff':>10}"
-        f"{'Sum Sq':>14}"
-        f"{'F':>12}"
+        f"{'Log-Likelihood' if logistic else 'SSE':>{widths[0]}}"
+        f"{'df Diff':>{widths[1]}}"
+        f"{'' if logistic else 'Sum Sq':>{widths[2]}}"
+        f"{'Chi-Square' if logistic else 'F':>{widths[3]}}"
         f"{'p-value':>15}"
     )
     lines.append(header)
@@ -215,17 +259,17 @@ def _format_text(table, reduced, full):
         row = table.loc[label]
 
         residual_df = _format_df(row["Residual df"])
-        sse = format_sigfigs(row["SSE"], 6)
+        fit = format_sigfigs(row["Log-Likelihood" if logistic else "SSE"], 6)
 
         if label == "Reduced":
             df_diff = ""
             sum_sq = ""
-            f_value = ""
+            statistic = ""
             p_value = ""
         else:
             df_diff = _format_df(row["df Difference"])
-            sum_sq = format_sigfigs(row["Sum Sq"], 6)
-            f_value = format_r_style(row["F"])
+            sum_sq = "" if logistic else format_sigfigs(row["Sum Sq"], 6)
+            statistic = format_r_style(row["Chi-Square" if logistic else "F"])
             p_value = format_pvalue(row["p-value"])
             sig = significance_code(row["p-value"])
             if sig:
@@ -234,15 +278,16 @@ def _format_text(table, reduced, full):
         lines.append(
             f"{label:<10}"
             f"{residual_df:>13}"
-            f"{sse:>14}"
-            f"{df_diff:>10}"
-            f"{sum_sq:>14}"
-            f"{f_value:>12}"
+            f"{fit:>{widths[0]}}"
+            f"{df_diff:>{widths[1]}}"
+            f"{sum_sq:>{widths[2]}}"
+            f"{statistic:>{widths[3]}}"
             f"{p_value:>15}"
         )
 
     lines.append("=" * width)
-    lines.append("Partial F-test: additional terms in the full model are tested jointly.")
+    test = "Likelihood-ratio test" if logistic else "Partial F-test"
+    lines.append(f"{test}: additional terms in the full model are tested jointly.")
     return "\n".join(lines)
 
 
@@ -303,9 +348,9 @@ def _format_latex(table):
             return ""
         if column in ("Residual df", "df Difference"):
             return _format_df(value)
-        if column in ("SSE", "Sum Sq"):
+        if column in ("SSE", "Sum Sq", "Log-Likelihood"):
             return format_sigfigs(value, 6)
-        if column == "F":
+        if column in ("F", "Chi-Square"):
             return format_r_style(value)
         if column == "p-value":
             p_text = format_pvalue(value)

@@ -110,6 +110,30 @@ def _all_color_like(arr: np.ndarray) -> bool:
 # Model diagnostics helpers (used by plot.py / hist.py / qq.py)
 # ======================================================================
 
+def _is_logistic(model: Any) -> bool:
+    """Whether an object is a fitted logistic regression model."""
+    from ravix.modeling.summary import _get_model_type
+
+    return _get_model_type(model) == "logit"
+
+
+def _is_poisson(model: Any) -> bool:
+    """Whether an object is a fitted Poisson regression model."""
+    from ravix.modeling.summary import _get_model_type
+
+    return _get_model_type(model) == "poisson"
+
+
+def _reject_non_normal(model: Any, caller: str, check: str = "are normally distributed") -> None:
+    """Raise an error for an OLS diagnostic applied to a logistic or Poisson model."""
+    if _is_logistic(model) or _is_poisson(model):
+        kind = "logistic" if _is_logistic(model) else "Poisson"
+        raise TypeError(
+            f"{caller}(model) checks whether residuals {check}, which is "
+            f"not an assumption of {kind} regression. Use plot(model) instead."
+        )
+
+
 def _detect_model_type(model: Any) -> str:
     """
     Detect model type for appropriate residual handling.

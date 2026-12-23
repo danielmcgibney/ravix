@@ -4,6 +4,8 @@ from scipy.stats import chi2
 from typing import Optional, Dict
 from statsmodels.stats.diagnostic import het_breuschpagan
 
+from ravix.plots._utils import _reject_non_normal
+
 def ncv(
     model: sm.regression.linear_model.RegressionResultsWrapper,
     alpha: float = 0.05,
@@ -62,6 +64,8 @@ def ncv(
     >>> if results['p_value'] < 0.01:
     ...     print("Strong evidence of heteroscedasticity")
     """
+    _reject_non_normal(model, "ncv", check="have constant variance")
+
     resid_sq = model.resid ** 2
     n = len(resid_sq)
     sigma2 = np.mean(resid_sq)
@@ -159,6 +163,8 @@ def bp(
     >>> if results['p_value'] < 0.01:
     ...     print("Strong evidence of heteroscedasticity")
     """
+    _reject_non_normal(model, "bp", check="have constant variance")
+
     if use_fitted:
         fitted = model.fittedvalues
         # Add constant only if not already present

@@ -14,6 +14,7 @@ from ravix.plots._utils import (
     _as_1d_numeric,
     _clean_numeric_df,
     _get_residuals,
+    _reject_non_normal,
 )
 
 # ======================================================================
@@ -107,16 +108,16 @@ def qq(
     grid : bool, default=True
         Whether to show grid lines.
     show : bool, default=True
-        Whether to display the plot. If False (single-plot mode only),
-        returns (fig, ax) for further customization.
+        Whether to display the plot. If False, returns (fig, ax) for further
+        customization.
     **kwargs
         Additional arguments passed to statsmodels ProbPlot.qqplot().
     
     Returns
     -------
     Optional[Tuple[plt.Figure, plt.Axes]]
-        For single-plot modes (1, 2, 3, 5): returns (fig, ax) if show=False,
-        else None. For multi-plot mode (4): always returns None.
+        None if show=True, else (fig, ax) tuple. For multiple plots, ax is a
+        1-D array of axes, one per variable in the order plotted.
     
     Examples
     --------
@@ -174,7 +175,6 @@ def qq(
         * For "r": Bands are centered on the OLS regression line
         * For "q": Bands are centered on the quartile-based line
     - For multiple plots (Mode 4), layout controls arrangement (column/row/matrix)
-    - show parameter works for single plots (Modes 1-3, 5) but ignored for multiple (Mode 4)
     - Grid can be disabled by setting grid=False
     - figsize specifies total figure size for all modes (not per-subplot)
     
@@ -192,6 +192,8 @@ def qq(
         if not (0 < float(level) < 1):
             raise ValueError("level must be between 0 and 1 (exclusive), or None.")
     
+    _reject_non_normal(input_data, "qq")
+
     # Normalize res parameter defensively
     res = str(res).lower().strip()
     
@@ -245,7 +247,7 @@ def qq(
             if layout not in _VALID_LAYOUTS:
                 raise ValueError(f"layout must be one of {_VALID_LAYOUTS}, got '{layout}'")
             
-            _qqs_from_df(
+            return _qqs_from_df(
                 plot_data=plot_data,
                 level=level,
                 color=color,
@@ -256,9 +258,9 @@ def qq(
                 title=title if title else "Q-Q Plots",
                 figsize=figsize,
                 grid=grid,
+                show=show,
                 **kwargs
             )
-            return None
     
     # Mode 4: 2D array with multiple columns
     if isinstance(input_data, np.ndarray):
@@ -278,7 +280,7 @@ def qq(
                 if layout not in _VALID_LAYOUTS:
                     raise ValueError(f"layout must be one of {_VALID_LAYOUTS}, got '{layout}'")
                 
-                _qqs_from_df(
+                return _qqs_from_df(
                     plot_data=plot_data,
                     level=level,
                     color=color,
@@ -289,9 +291,9 @@ def qq(
                     title=title if title else "Q-Q Plots",
                     figsize=figsize,
                     grid=grid,
+                    show=show,
                     **kwargs
                 )
-                return None
     
     # String routing
     if isinstance(input_data, str):
@@ -376,7 +378,7 @@ def qq(
         if layout not in _VALID_LAYOUTS:
             raise ValueError(f"layout must be one of {_VALID_LAYOUTS}, got '{layout}'")
         
-        _qqs_from_df(
+        return _qqs_from_df(
             plot_data=plot_data,
             level=level,
             color=color,
@@ -387,9 +389,9 @@ def qq(
             title=title if title else "Q-Q Plots",
             figsize=figsize,
             grid=grid,
+            show=show,
             **kwargs
         )
-        return None
     
     # Mode 1: Single vector/array/Series
     if isinstance(input_data, pd.Series):
@@ -594,8 +596,9 @@ def _qqs_from_df(
     title: str = "Q-Q Plots",
     figsize: Optional[Tuple[float, float]] = None,
     grid: bool = True,
+    show: bool = True,
     **kwargs
-) -> None:
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
     Create multiple Q-Q plots for variables in a DataFrame.
     
@@ -626,7 +629,6 @@ def _qqs_from_df(
     
     Notes
     -----
-    - Always shows and closes figure (no return value)
     - Each column is cleaned independently (NaNs dropped per variable)
     - Defensively cleans input to ensure numeric-only data
     """
@@ -770,8 +772,12 @@ def _qqs_from_df(
         fig.delaxes(axes[j])
     
     plt.tight_layout(rect=[0, 0.03, 1, 0.95])
-    plt.show()
-    plt.close(fig)
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    axes = axes[:num_vars]
+    return fig, axes if num_vars > 1 else axes[0]
 
 
 # ======================================================================

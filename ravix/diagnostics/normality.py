@@ -1,8 +1,12 @@
 from scipy.stats import shapiro as _scipy_shapiro
 import statsmodels.api as sm
 import numpy as np
+import pandas as pd
 from typing import Union, Optional, Dict
 from numpy.typing import ArrayLike
+
+from ravix.plots._utils import _reject_non_normal
+from ravix.stats._utils import dropped_message
 
 def shapiro(
     input_data: Union[ArrayLike, sm.regression.linear_model.RegressionResultsWrapper], 
@@ -44,6 +48,10 @@ def shapiro(
     - The Shapiro-Wilk test is most appropriate for sample sizes between 3 and 5000.
     - For larger samples, the test may detect trivial departures from normality.
     - Visual inspection (Q-Q plots, histograms) should complement this test.
+    - Missing values are dropped, and the number dropped is printed. Infinite
+      values raise an error.
+    - Logistic and Poisson models raise an error, because normally distributed
+      residuals are not an assumption of those models.
     
     Examples
     --------
@@ -71,6 +79,9 @@ def shapiro(
     >>> if results['p_value'] < 0.01:
     ...     print("Strong evidence of non-normality")
     """
+    _reject_non_normal(input_data, "shapiro")
+    dropped = 0
+
     # Check if input_data is a statsmodels object
     if isinstance(input_data, sm.regression.linear_model.RegressionResultsWrapper):
         # Use the residuals from the statsmodels model
@@ -80,7 +91,16 @@ def shapiro(
         data = input_data.resid
     else:
         # Assume input_data is a vector
-        data = np.asarray(input_data)
+        try:
+            data = np.ravel(input_data)
+            data = np.where(pd.isna(data), np.nan, data).astype(float)
+        except (TypeError, ValueError):
+            raise ValueError("input_data must be numeric.") from None
+        # Either of these would make the p-value NaN
+        if np.isinf(data).any():
+            raise ValueError("input_data contains infinite values.")
+        dropped = int(np.isnan(data).sum())
+        data = data[~np.isnan(data)]
     
     # Perform the Shapiro-Wilk test
     stat, p_value = _scipy_shapiro(data)
@@ -93,6 +113,8 @@ def shapiro(
     
     if not return_dict:
         # Print the test details
+        if dropped:
+            print(dropped_message(dropped, "value"))
         print("Shapiro-Wilk Test for Normality")
         print("=======================================================")
         print(f"Test Statistic      : {stat:.4f}")

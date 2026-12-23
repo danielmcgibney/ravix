@@ -30,9 +30,9 @@ dependencies = [
     "pandas>=1.4",
     "statsmodels>=0.13",
     "matplotlib>=3.5,<3.13",
-    "scipy",
+    "scipy>=1.7",
     "scikit-learn",
-    "seaborn"
+    "seaborn>=0.13"
 ]
 
 classifiers = [

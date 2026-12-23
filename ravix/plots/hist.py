@@ -13,6 +13,7 @@ from ravix.plots._theme import get_theme, _resolve_figsize
 from ravix.plots._utils import (
     _ensure_no_intercept,
     _get_residuals,
+    _reject_non_normal,
 )
 
 
@@ -75,17 +76,16 @@ def hist(
     figsize : Tuple[float, float], default=(10, 6)
         Figure size as (width, height) in inches.
     show : bool, default=True
-        Whether to display the plot. Used in Mode 1 (single histogram)
-        and Mode 4 (model residuals). Ignored for Modes 2-3 (multiple histograms).
-        If False, returns (fig, ax) tuple for further customization.
+        Whether to display the plot. If False, returns (fig, ax) for further
+        customization.
     **kwargs : dict
         Additional keyword arguments passed to seaborn.histplot().
     
     Returns
     -------
     Optional[Tuple[plt.Figure, plt.Axes]]
-        For Mode 1 (single histogram) and Mode 4 (residuals), returns (Figure, Axes) 
-        tuple if show=False. For Modes 2-3 (multiple histograms), returns None.
+        None if show=True, else (fig, ax) tuple. For multiple histograms, ax
+        is a 1-D array of axes, one per variable in the order plotted.
     
     Examples
     --------
@@ -118,7 +118,6 @@ def hist(
     - Mode 5 (model): Residual histogram with diagnostics
     - Normal curve overlay scaled to match histogram frequency
     - For multiple histograms (Modes 3-4), layout controls arrangement (column/row/matrix)
-    - show parameter works for single histograms (Modes 1-2, 5) but ignored for multiple (Modes 3-4)
     
     Raises
     ------
@@ -135,6 +134,8 @@ def hist(
     valid_layouts = ["column", "row", "matrix"]
     if layout not in valid_layouts:
         raise ValueError(f"layout must be one of {valid_layouts}, got '{layout}'")
+
+    _reject_non_normal(input_data, "hist")
 
     # Resolve figsize via theme (once, before dispatching to sub-functions)
     figsize = _resolve_figsize(figsize)
@@ -158,7 +159,7 @@ def hist(
     if isinstance(input_data, pd.DataFrame):
         numeric_cols = input_data.select_dtypes(include=[np.number]).columns
         if len(numeric_cols) > 1:
-            _hists(
+            return _hists(
                 input_data=input_data, 
                 data=None, 
                 bins=bins, 
@@ -169,9 +170,9 @@ def hist(
                 xlab=xlab, 
                 ylab=ylab, 
                 figsize=figsize, 
+                show=show,
                 **kwargs
             )
-            return None
         # If only one numeric column, fall through to single vector mode
         elif len(numeric_cols) == 1:
             input_data = input_data[numeric_cols[0]]
@@ -185,7 +186,7 @@ def hist(
                 "Use formula syntax (e.g., 'var ~ 1') to resolve from environment."
             )
         
-        # Single column name → single histogram (respects show parameter)
+        # Single column name → single histogram
         if ("~" not in input_data) and (data is not None):
             try:
                 column_data = data[input_data]
@@ -205,8 +206,8 @@ def hist(
                 **kwargs
             )
         
-        # Formula → multiple histograms (ignores show parameter)
-        _hists(
+        # Formula → multiple histograms
+        return _hists(
             input_data=input_data,
             data=data,  # May be None; parse_formula can resolve via environment
             bins=bins,
@@ -217,9 +218,9 @@ def hist(
             xlab=xlab,
             ylab=ylab,
             figsize=figsize,
+            show=show,
             **kwargs,
         )
-        return None
     
     # Mode 1: Single vector - original functionality
     return _hist_single(
@@ -310,8 +311,9 @@ def _hists(
     xlab: Optional[str] = None,
     ylab: str = "Frequency",
     figsize: Optional[Tuple[float, float]] = None,
+    show: bool = True,
     **kwargs
-) -> None:
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
     Create multiple histograms for numeric variables in a grid layout.
     
@@ -346,7 +348,6 @@ def _hists(
     -----
     - Only numeric columns included
     - Infinite values replaced with NaN
-    - Always shows and closes figure (no return value)
     """
     # Case 1: Directly given DataFrame
     if isinstance(input_data, pd.DataFrame):
@@ -432,8 +433,12 @@ def _hists(
         fig.delaxes(axes[j])
     
     plt.tight_layout(rect=[0, 0.03, 1, 0.95])
-    plt.show()
-    plt.close(fig)
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    axes = axes[:num_vars]
+    return fig, axes if num_vars > 1 else axes[0]
 
 
 # ======================================================================

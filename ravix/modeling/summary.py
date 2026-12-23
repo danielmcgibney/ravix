@@ -457,6 +457,7 @@ def summary(model, out='simple', alpha=None, level=None, format='text', **kwargs
         - 'stata': STATA-style tabular output
         - 'coefficients' or 'coef': Full coefficient table with SE, test statistics, p-values, and significance codes
         - 'confint' or 'ci': Confidence intervals table with estimates and CIs only
+        - 'odds': Odds ratios with confidence intervals (logistic models only)
         - 'anova' or 'anova2': Type II ANOVA table
         - 'anova1': Type I (sequential) ANOVA table
     alpha : float, optional
@@ -552,6 +553,9 @@ def summary(model, out='simple', alpha=None, level=None, format='text', **kwargs
     
     # Dispatch to appropriate summary function based on model type
     model_type = _get_model_type(model)
+    
+    if out == 'odds' and model_type != "logit":
+        raise ValueError("out='odds' is available only for logistic regression models.")
     
     if model_type == "ols":
         return _print_ols_summary(model, out, alpha, format)
@@ -1253,6 +1257,8 @@ def _print_logistic_summary(model, out, alpha, format='text'):
         return _format_coefficient_table(model, alpha, format)
     elif out in ['confint', 'ci']:
         return _format_confint_table(model, alpha, format)
+    elif out == 'odds':
+        return _format_odds_table(model, alpha, format)
     elif out == 'anova':
         content = "ANOVA table not applicable for logistic regression."
         return _handle_output(content, format)
@@ -1261,6 +1267,41 @@ def _print_logistic_summary(model, out, alpha, format='text'):
         return _handle_output(content, format)
     else:
         raise ValueError(f"Unsupported output format: '{out}'")
+
+
+def _format_odds_table(model, alpha, format='text'):
+    """Format odds ratios with confidence intervals."""
+    label = f'{100 * (1 - alpha):g}% CI'
+    # A coefficient above about 700 (complete separation) overflows to inf
+    with np.errstate(over='ignore'):
+        limits = np.exp(model.conf_int(alpha=alpha))
+        odds_df = pd.DataFrame({
+            'Odds Ratio': np.exp(model.params),
+            f'{label} Lower': limits.iloc[:, 0],
+            f'{label} Upper': limits.iloc[:, 1]
+        })
+    
+    if format in ['dataframe', 'df']:
+        return odds_df
+    
+    # Odds ratios can be very large or small, so use scientific notation as needed
+    formatted = odds_df.apply(lambda column: column.map('{:.6g}'.format))
+    event = _modeled_event_text(model)
+    
+    if format == 'latex':
+        latex_parts = ["\\section*{Odds Ratios}"]
+        if event is not None:
+            latex_parts.append(f"Modeling: {_latex_escape(event)}\n")
+        latex_parts.append(_df_to_latex(formatted))
+        return _handle_output('\n'.join(latex_parts), format)
+    
+    table = formatted.to_string()
+    width = max(54, len(table.splitlines()[0]))
+    output = ["Odds Ratios:"]
+    if event is not None:
+        output.append(f"Modeling: {event}")
+    output += ["=" * width, table, "=" * width]
+    return _handle_output('\n'.join(output), format)
 
 
 def _modeled_event_text(model):

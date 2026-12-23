@@ -82,6 +82,13 @@ def stepwise(
         ``model.step.failed_candidates``) covering every failure recorded up
         to and including the one that triggered it, since the search did not
         complete and there is no returned model to attach it to.
+
+    Notes
+    -----
+    Rows with a missing value in the response or any candidate predictor are
+    dropped once, before the search, so every model is compared on the same
+    rows. The number dropped is printed. With ``method="logistic"``, a missing
+    response raises an error.
     """
 
     if direction not in {"forward", "backward", "both"}:
@@ -110,6 +117,8 @@ def stepwise(
         formula,
         data,
         categorical_levels=categorical_levels,
+        drop_missing=True,
+        require_response=method == "logistic",
     )
 
     actual_predictors = [

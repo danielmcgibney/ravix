@@ -14,8 +14,9 @@ def plot_bsr(
     xlab: Optional[str] = None,
     ylab: Optional[str] = None,
     figsize: Optional[Tuple[float, float]] = None,
+    show: bool = True,
     **kwargs
-) -> None:
+) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
     Create visualizations of best subset regression (BSR) model results.
     
@@ -46,8 +47,11 @@ def plot_bsr(
         X-axis label. If None, automatically generated based on plot type.
     ylab : str, optional
         Y-axis label. If None, automatically generated based on metric.
-    figsize : tuple, default=(10, 6)
-        Figure size as (width, height) in inches.
+    figsize : tuple, optional
+        Figure size as (width, height) in inches. If None, uses the theme's
+        size, or for "predictors", a size based on the number of cells.
+    show : bool, default=True
+        Display plot immediately; if False, return (fig, ax) for manual control.
     **kwargs : dict
         Additional keyword arguments:
         - For "line" type: passed to plt.plot()
@@ -57,8 +61,11 @@ def plot_bsr(
     
     Returns
     -------
-    None
-        Displays the plot and closes the figure.
+    Optional[Tuple[plt.Figure, plt.Axes]]
+        None if show=True, else (fig, ax) tuple
+
+        WARNING: If show=False, caller is responsible for closing the figure
+        to prevent memory leaks. Use plt.close(fig) when done.
     
     Examples
     --------
@@ -81,6 +88,12 @@ def plot_bsr(
     >>> # Line plot with custom styling
     >>> plot_bsr(model, type="line", color="red", linewidth=2,
     ...          marker="o", markersize=8)
+
+    >>> # Manual figure management
+    >>> fig, ax = plot_bsr(model, show=False)
+    >>> ax.set_title("Custom Title")
+    >>> plt.show()
+    >>> plt.close(fig)
     
     Notes
     -----
@@ -93,7 +106,9 @@ def plot_bsr(
     - Heatmap cells are rectangular for better readability
     - Use annot=True in kwargs to show 1/0 values in heatmap cells
     """
-    # Resolve figsize and font sizes from theme
+    # Resolve figsize and font sizes from theme. The predictors heatmap is
+    # sized to its number of cells instead, unless figsize is given.
+    heatmap_figsize = figsize
     figsize = _resolve_figsize(figsize)
     _theme = get_theme()
     title_fontsize = _theme["title_fontsize"]
@@ -132,14 +147,15 @@ def plot_bsr(
     best_df["Num Predictors"] = best_df[feature_col].apply(len)
 
     if type == "line":
-        plt.figure(figsize=figsize)
+        fig, ax = plt.subplots(figsize=figsize)
         
         # Extract kwargs for plot
         plot_kwargs = {k: v for k, v in kwargs.items()}
         if 'color' not in plot_kwargs:
             plot_kwargs['color'] = color
+        plot_kwargs.setdefault('marker', 'o')
         
-        plt.plot(best_df["Num Predictors"], best_df[col], marker="o", **plot_kwargs)
+        plt.plot(best_df["Num Predictors"], best_df[col], **plot_kwargs)
 
         plt.xlabel(xlab if xlab is not None else "Number of Predictors", fontsize=label_fontsize)
         plt.ylabel(ylab if ylab is not None else col, fontsize=label_fontsize)
@@ -149,22 +165,20 @@ def plot_bsr(
         plt.yticks(fontsize=tick_fontsize)
         plt.grid(True, alpha=0.3)
         plt.tight_layout()
-        plt.show()
-        plt.clf()
-        plt.close()
 
     elif type == "bar":
         ascending = (metric != "adjr2")
         top = best_df.sort_values(by=col, ascending=ascending).head(top_n)
 
-        plt.figure(figsize=figsize)
+        fig, ax = plt.subplots(figsize=figsize)
         
         # Extract kwargs for bar
         bar_kwargs = {k: v for k, v in kwargs.items()}
         if 'color' not in bar_kwargs:
             bar_kwargs['color'] = color
+        bar_kwargs.setdefault('width', 0.6)
         
-        bars = plt.bar(top["Num Predictors"], top[col], width=0.6, **bar_kwargs)
+        bars = plt.bar(top["Num Predictors"], top[col], **bar_kwargs)
 
         plt.xlabel(xlab if xlab is not None else "Number of Predictors", fontsize=label_fontsize)
         plt.ylabel(ylab if ylab is not None else col, fontsize=label_fontsize)
@@ -177,9 +191,6 @@ def plot_bsr(
         plt.xticks(top["Num Predictors"], fontsize=tick_fontsize)
         plt.grid(False)
         plt.tight_layout()
-        plt.show()
-        plt.clf()
-        plt.close()
 
     elif type == "predictors":
         ascending = (metric != "adjr2")
@@ -211,7 +222,7 @@ def plot_bsr(
         fig_width = max(cell_width * n_predictors + 2, 8)  # Minimum 8 inches
         fig_height = max(cell_height * n_models + 2, 4)  # Minimum 4 inches
         
-        plt.figure(figsize=(fig_width, fig_height))
+        fig, ax = plt.subplots(figsize=heatmap_figsize or (fig_width, fig_height))
         
         # Generate colormap from color argument if not provided in kwargs
         if 'cmap' not in kwargs:
@@ -235,7 +246,7 @@ def plot_bsr(
         }
         heatmap_kwargs.update(kwargs)
         
-        ax = sns.heatmap(heatmap_df, **heatmap_kwargs)
+        sns.heatmap(heatmap_df, ax=ax, **heatmap_kwargs)
         
         plt.title(title if title is not None else f"Top {top_n} Models by {col}", 
                  fontsize=title_fontsize, fontweight='bold')
@@ -250,15 +261,18 @@ def plot_bsr(
             text.set_fontsize(tick_fontsize)
             text.set_rotation(0)
         plt.tight_layout()
-        plt.show()
-        plt.clf()
-        plt.close()
 
     else:
         raise ValueError(
             f"Invalid type '{type}'. "
             f"Choose from: 'line', 'bar', or 'predictors'."
         )
+
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+    return fig, ax
 
 
 def _get_all_features_original_order(model) -> list:

@@ -4,8 +4,22 @@ import re
 import inspect
 from itertools import combinations, product
 
+from ravix.stats._utils import dropped_message
 
-def parse_formula(formula, data=None, drop_first=True, categorical_levels=None):
+
+class _Levels(list):
+    """
+    Categories of a predictor in dummy-encoding order. `observed` holds those
+    that appear in the fitted rows; a pandas categorical can declare others.
+    """
+
+    def __init__(self, categories, observed):
+        super().__init__(categories)
+        self.observed = observed
+
+
+def parse_formula(formula, data=None, drop_first=True, categorical_levels=None,
+                  drop_missing=False, require_response=False):
     """
     Parse a formula string and return Y and X for regression modeling.
     
@@ -22,6 +36,12 @@ def parse_formula(formula, data=None, drop_first=True, categorical_levels=None):
             regardless of which categories are present in `data` -- this is
             what lets predict() reproduce a fitted model's dummy columns from a
             partial slice of new data (e.g. a single new observation).
+        drop_missing (bool): If True, drop rows with a missing value in any
+            variable used in the formula, print how many were dropped, and raise
+            an error if any infinite values remain. If False, all rows are kept, and a missing category is NaN in every
+            dummy column.
+        require_response (bool): With drop_missing=True, raise an error for a
+            missing response rather than dropping the row.
         
     Returns:
         tuple: (Y, X) where:
@@ -84,17 +104,80 @@ def parse_formula(formula, data=None, drop_first=True, categorical_levels=None):
         
         # Resolve external variables
         _resolve_external_variable(response_var, data)
-        
-        # Apply response transformation
-        Y = _apply_response_transformation(response_var, resp_func, resp_power, data)
     
     # Parse predictors
     include_intercept, predictor_terms = _parse_predictors(predictors_part, data, response_var)
+    
+    # Drop incomplete rows before transforming or encoding, so that the result
+    # is the same as if those rows had never been in the data
+    if drop_missing:
+        data = _drop_incomplete_rows(data, response_var, predictor_terms, require_response)
+    
+    # Apply response transformation
+    if response_var is not None:
+        Y = _apply_response_transformation(response_var, resp_func, resp_power, data)
     
     # Build design matrix
     X = _build_design_matrix(predictor_terms, include_intercept, data, response_var, drop_first, categorical_levels)
     
     return Y, X
+
+
+def _term_variables(term):
+    """Names of the variables used in a single formula term, such as log(X):Z^2."""
+    if ':' in term:
+        return [name for part in term.split(':') for name in _term_variables(part)]
+    match = re.match(r'^(\w+)\((.+)\)$', term)
+    if match:
+        return _term_variables(match.group(2))
+    match = re.match(r'^(\w+)\^\(?[\d\.]+\)?$', term)
+    return [match.group(1) if match else term]
+
+
+def _drop_incomplete_rows(data, response_var, predictor_terms, require_response):
+    """
+    Drop rows with a missing value in any variable the formula uses, and print
+    how many were dropped. Raise an error for infinite values in the rest.
+    """
+    # Local names start with an underscore because _resolve_external_variable()
+    # searches the local variables of its callers
+    _names = [] if response_var is None else [response_var]
+    for _term in predictor_terms:
+        _names.extend(_term_variables(_term))
+    _names = list(dict.fromkeys(_names))
+    for _name in _names:
+        _resolve_external_variable(_name, data)
+
+    if require_response and data[response_var].isna().any():
+        raise ValueError(
+            f"Response variable '{response_var}' contains missing values (NaN) "
+            f"that must be handled before fitting."
+        )
+
+    _missing = data[_names].isna().any(axis=1).to_numpy()
+    _count = int(_missing.sum())
+    if _count == 0:
+        _check_finite(data[_names], "Variable")
+        return data
+    if _count == len(data):
+        raise ValueError(
+            "Every row has a missing value in at least one variable used in the formula."
+        )
+    data = data.loc[~_missing].copy()
+    _check_finite(data[_names], "Variable")
+    print(dropped_message(_count))
+    return data
+
+
+def _check_finite(data, label):
+    """Raise an error that names the first numeric column with infinite values."""
+    for name in data.columns:
+        if (pd.api.types.is_numeric_dtype(data[name])
+                and data[name].isin([np.inf, -np.inf]).any()):
+            raise ValueError(
+                f"{label} '{name}' contains infinite values. Correct them, or replace "
+                f"them with NaN to drop those rows."
+            )
 
 
 def _parse_response(response_part):
@@ -529,30 +612,61 @@ def _handle_variable(var_name, data, drop_first, categorical_levels=None):
     _resolve_external_variable(var_name, data)
     
     col = data[var_name]
+    known_levels = (categorical_levels or {}).get(var_name)
     
-    if not pd.api.types.is_numeric_dtype(col):
+    # A variable that was categorical when the model was fitted stays
+    # categorical: new data with only missing categories has a numeric dtype
+    if known_levels is not None or not pd.api.types.is_numeric_dtype(col):
         # Categorical/string variable (covers legacy object dtype, pandas
         # CategoricalDtype, and pandas >= 3.0's default StringDtype):
-        if categorical_levels is not None and var_name in categorical_levels:
+        missing = col.isna().to_numpy()
+        if known_levels is not None:
             # predict()-mode: force this variable's categories (and their
             # order) to match what was recorded at fit time, so get_dummies
             # below produces every trained-on column -- as an all-zero column
             # where needed -- even if this slice of data (e.g. one new row)
             # doesn't contain every category.
-            col = pd.Categorical(col, categories=categorical_levels[var_name])
+            _check_categories(var_name, col, known_levels)
+            # Keep the index: interactions are multiplied by row label
+            col = pd.Series(pd.Categorical(col, categories=known_levels), index=col.index)
         elif categorical_levels is not None:
             # fit()-mode: record the categories in the exact order pandas
             # will use for dummy encoding (pd.Categorical(col).categories),
             # so predict() can reconstruct identical columns later from a
             # partial slice of new data.
-            categorical_levels[var_name] = list(pd.Categorical(col).categories)
+            cat = pd.Categorical(col)
+            observed = set(cat.dropna())
+            categorical_levels[var_name] = _Levels(
+                cat.categories, [level for level in cat.categories if level in observed]
+            )
         # create dummy variables and ensure they're float type
         dummies = pd.get_dummies(col, prefix=var_name, drop_first=drop_first)
         # Convert to float to avoid boolean masking issues
-        return {col_name: dummies[col_name].astype(float) for col_name in dummies.columns}
+        dummies = dummies.astype(float)
+        # get_dummies() codes a missing category as 0 in every column, which
+        # would make it the baseline category
+        dummies.loc[missing] = np.nan
+        return {col_name: dummies[col_name] for col_name in dummies.columns}
     else:
         # Numerical variable
         return {var_name: col}
+
+
+def _check_categories(var_name, col, levels):
+    """Raise an error for categories that were not in the data used for fitting."""
+    valid = getattr(levels, 'observed', levels)
+    unknown = [value for value in pd.unique(col.dropna()) if value not in valid]
+
+    def quote(value):
+        return f"'{value}'" if isinstance(value, str) else str(value)
+
+    if unknown:
+        noun = "an unknown category" if len(unknown) == 1 else "unknown categories"
+        raise ValueError(
+            f"Variable '{var_name}' contains {noun}: "
+            f"{', '.join(quote(value) for value in unknown)}. "
+            f"Valid categories: {', '.join(quote(value) for value in valid)}."
+        )
 
 
 def _resolve_external_variable(var_name, data):
