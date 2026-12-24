@@ -1,9 +1,37 @@
 """Internal helpers shared by the stats functions."""
 
+from numbers import Integral
 
-def check_test_options(alternative: str, alpha: float) -> None:
-    if alternative not in ("two-sided", "less", "greater"):
-        raise ValueError("alternative must be 'two-sided', 'less', or 'greater'.")
+
+TAILS = {"right": "greater", "left": "less", "two": "two-sided", "2": "two-sided",
+         2: "two-sided"}
+ALTERNATIVES = {"greater": "greater", ">": "greater", "less": "less", "<": "less",
+                "two-sided": "two-sided", "!=": "two-sided"}
+TAIL_NAMES = {"greater": "Right", "less": "Left", "two-sided": "Two"}    # for printed output
+
+
+def get_direction(tail, alternative) -> str:
+    """
+    Direction of a test, as 'two-sided', 'less', or 'greater'. It can be given
+    as tail or as alternative, and is two-sided if neither is given.
+    """
+    if tail is not None and alternative is not None:
+        raise ValueError("Supply either tail or alternative, not both.")
+    if alternative is not None:
+        if not isinstance(alternative, str) or alternative not in ALTERNATIVES:
+            raise ValueError("alternative must be 'two-sided', 'less', or 'greater'.")
+        return ALTERNATIVES[alternative]
+    if tail is None:
+        return "two-sided"
+    if not isinstance(tail, (str, Integral)) or tail not in TAILS:
+        message = "tail must be 'right', 'left', or 'two'"
+        if isinstance(tail, str) and tail in ALTERNATIVES:
+            message += f", or use alternative='{tail}'"
+        raise ValueError(message + ".")
+    return TAILS[tail]
+
+
+def check_alpha(alpha: float) -> None:
     if not 0 < alpha < 1:
         raise ValueError("alpha must be between 0 and 1.")
 
@@ -18,10 +46,10 @@ def check_sample_size(n) -> None:
         raise ValueError("n must be a positive whole number.")
 
 
-def get_p_value(statistic: float, dist, alternative: str) -> float:
-    if alternative == "less":
+def get_p_value(statistic: float, dist, direction: str) -> float:
+    if direction == "less":
         return dist.cdf(statistic)
-    if alternative == "greater":
+    if direction == "greater":
         return dist.sf(statistic)
     return 2 * dist.sf(abs(statistic))
 

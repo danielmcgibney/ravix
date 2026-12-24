@@ -239,7 +239,7 @@ Raw residuals from a logistic model are hard to read because the response is onl
 
 ```python
 plot(
-    input_data,
+    input_data=None,
     data=None,
     color="blue",
     lines=False,
@@ -252,11 +252,12 @@ plot(
     alpha=1.0,
     figsize=None,
     show=True,
-    diag="label"
+    diag="label",
+    formula=None
 )
 ```
 
-With `show=False`, the function returns `(fig, ax)` for manual figure control. For a scatterplot matrix, `ax` is a grid of axes, such as `ax[0, 1]`.
+With `show=False`, the function returns `(fig, ax)` for manual figure control. A formula can be the first argument or `formula=`. For a scatterplot matrix, `ax` is a grid of axes, such as `ax[0, 1]`.
 
 ---
 
@@ -298,7 +299,7 @@ hist(reg)
 
 ```python
 hist(
-    input_data,
+    input_data=None,
     data=None,
     bins=30,
     color="blue",
@@ -308,11 +309,14 @@ hist(
     xlab=None,
     ylab="Frequency",
     figsize=None,
-    show=True
+    show=True,
+    formula=None
 )
 ```
 
 With `show=False`, the function returns `(fig, ax)`. For multiple histograms, `ax` holds one entry per variable, such as `ax[0]`.
+
+A formula can be the first argument or `formula=`. The response comes first. For predictors only, omit the response: `hist("~ Calls", data=df)`.
 
 `norm=True` overlays a normal curve where appropriate.
 
@@ -1062,7 +1066,7 @@ qq(reg)
 
 ```python
 qq(
-    input_data,
+    input_data=None,
     data=None,
     res="resid",
     level=0.95,
@@ -1075,11 +1079,14 @@ qq(
     ylab="Sample Quantiles",
     figsize=None,
     grid=True,
-    show=True
+    show=True,
+    formula=None
 )
 ```
 
 With `show=False`, the function returns `(fig, ax)`. For multiple plots, `ax` holds one entry per variable, such as `ax[0]`.
+
+A formula can be the first argument or `formula=`. The response comes first. For predictors only, omit the response: `qq("~ Calls", data=df)`.
 
 For approximately normal residuals, points should lie reasonably close to the reference line.
 
@@ -1420,14 +1427,14 @@ These functions were added in Ravix 1.1.0 and are not used in the ebook.
 
 ```python
 t_test(x=None, y=None, data=None, mu=None, xbar=None, s=None, n=None,
-       paired=False, equal_var=False, alternative="two-sided",
-       alpha=0.05, return_dict=False)
+       paired=False, equal_var=False, tail=None, alpha=0.05,
+       return_dict=False, formula=None)
 
 t_ci(x=None, y=None, data=None, xbar=None, s=None, n=None,
-     paired=False, equal_var=False, level=0.95, return_dict=False)
+     paired=False, equal_var=False, level=0.95, return_dict=False,
+     formula=None)
 
-prop_test(count, n, p=None, alternative="two-sided", alpha=0.05,
-          return_dict=False)
+prop_test(count, n, p=None, tail=None, alpha=0.05, return_dict=False)
 
 prop_ci(count, n, level=0.95, method="wilson", return_dict=False)
 
@@ -1438,7 +1445,7 @@ anova_test(formula, data, equal_var=False, alpha=0.05, return_dict=False)
 tukey(formula, data, equal_var=False, level=0.95, return_dict=False)
 ```
 
-`z_test()` and `z_ci()` take the same arguments as `t_test()` and `t_ci()`, except that `sigma` (required) replaces `s` and there is no `equal_var`.
+`z_test()` and `z_ci()` take the same arguments as `t_test()` and `t_ci()`, except that `sigma` (required) replaces `s` and there is no `equal_var`. In all four, a formula can be the first argument or `formula=`.
 
 ### Means
 
@@ -1448,6 +1455,7 @@ from ravix import t_test, t_ci, z_test
 t_test(df.Sales, mu=690)                      # One sample
 t_test("Sales ~ Toy", data=df)                # Two samples
 t_test(df.Before, df.After, paired=True)      # Paired
+t_test(df.Sales, mu=690, tail="right")        # Right-tailed
 t_test(mu=50, xbar=52, s=8, n=30)             # Summary statistics
 t_test(xbar=[52, 48], s=[8, 12], n=[30, 22])  # Two-sample summary statistics
 
@@ -1458,7 +1466,7 @@ z_test(df.Sales, mu=690, sigma=150)
 - If `mu` is omitted, 0 is used, with a warning for one-sample tests.
 - Two-sample t procedures use Welch's method, which does not assume equal variances. `equal_var=True` gives the pooled version, which is SciPy's default.
 - Differences are first minus second. Formula groups use sorted order, or category order for a Pandas categorical.
-- `alternative` may be `"two-sided"`, `"less"`, or `"greater"`.
+- `tail` may be `"right"`, `"left"`, or `"two"`. The default is a two-tailed test.
 
 ### Proportions
 

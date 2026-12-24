@@ -13,6 +13,7 @@ from ravix.plots._utils import (
     _ensure_no_intercept,
     _as_1d_numeric,
     _clean_numeric_df,
+    _get_input,
     _get_residuals,
     _reject_non_normal,
 )
@@ -29,7 +30,7 @@ _VALID_LAYOUTS = ("column", "row", "matrix")
 # ======================================================================
 
 def qq(
-    input_data: Union[np.ndarray, pd.Series, pd.DataFrame, str, Any],
+    input_data: Union[np.ndarray, pd.Series, pd.DataFrame, str, Any] = None,
     data: Optional[pd.DataFrame] = None,
     res: str = "resid",
     level: Optional[float] = 0.95,
@@ -44,6 +45,7 @@ def qq(
     figsize: Optional[Tuple[float, float]] = None,
     grid: bool = True,
     show: bool = True,
+    formula: Optional[str] = None,
     **kwargs
 ) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
@@ -52,7 +54,7 @@ def qq(
     Supports five modes:
     1. Single vector/array: Creates a single Q-Q plot
     2. Column name: Creates a single Q-Q plot for that column (requires data)
-    3. Single-variable formula: Creates a single Q-Q plot (e.g., "y ~ 1")
+    3. Single-variable formula: Creates a single Q-Q plot (e.g., "~ y")
     4. Multi-variable formula or DataFrame: Creates multiple Q-Q plots (one per variable)
     5. Fitted regression model: Creates Q-Q plot of residuals (duck-typed: any object with `.resid`)
     
@@ -110,6 +112,8 @@ def qq(
     show : bool, default=True
         Whether to display the plot. If False, returns (fig, ax) for further
         customization.
+    formula : Optional[str], default=None
+        Formula string, as an alternative to supplying it as input_data
     **kwargs
         Additional arguments passed to statsmodels ProbPlot.qqplot().
     
@@ -134,13 +138,13 @@ def qq(
     >>> qq("mpg", data=mtcars)
     
     >>> # Mode 3: Single-variable formula
-    >>> qq("mpg ~ 1", data=mtcars)
+    >>> qq("~ mpg", data=mtcars)
     
     >>> # Mode 4: Multi-variable formula (creates Q-Q plot for EACH variable)
-    >>> qq("mpg ~ hp + wt", data=mtcars, layout="row")  # Creates 3 plots: hp, wt, mpg
+    >>> qq("mpg ~ hp + wt", data=mtcars, layout="row")  # Creates 3 plots: mpg, hp, wt
     
     >>> # Mode 4: Two-variable formula
-    >>> qq("mpg ~ hp", data=mtcars)  # Creates 2 plots: hp and mpg
+    >>> qq("mpg ~ hp", data=mtcars)  # Creates 2 plots: mpg and hp
     
     >>> # Mode 4: DataFrame with multiple columns
     >>> qq(mtcars[["mpg", "hp", "wt"]], layout="matrix")  # Creates 3 plots
@@ -161,13 +165,13 @@ def qq(
     -----
     - Mode 1 (vector/array/Series): Single Q-Q plot
     - Mode 2 (column name string): Single Q-Q plot for specified column (requires data)
-    - Mode 3 (single-variable formula): Single Q-Q plot (typically "y ~ 1" produces just Y)
+    - Mode 3 (single-variable formula): Single Q-Q plot (such as "~ y")
     - Mode 4 (multi-variable formula or multi-column DataFrame): Multiple Q-Q plots, one per variable
     - Mode 5 (fitted model): Q-Q plot of residuals (duck-typed: accepts any object with `.resid` attribute)
     - **Formula plotting**: Formulas create Q-Q plots for ALL numeric variables (both X and Y):
-        * "y ~ 1" → 1 plot (just y)
-        * "y ~ x" → 2 plots (x and y)
-        * "y ~ x1 + x2" → 3 plots (x1, x2, and y)
+        * "~ y" → 1 plot (just y)
+        * "y ~ x" → 2 plots (y and x)
+        * "y ~ x1 + x2" → 3 plots (y, x1, and x2)
     - Single-column DataFrames are treated as Mode 1 (single Q-Q plot)
     - Formulas create Q-Q plots for individual variable distributions, NOT relationships between variables
     - **Confidence bands**: Computed relative to the chosen reference line (line_type):
@@ -187,6 +191,8 @@ def qq(
         If layout is not 'column', 'row', or 'matrix'.
         If line_type is not one of '45', 's', 'r', 'q'.
     """
+    input_data = _get_input(input_data, formula, "qq")
+
     # Validate level
     if level is not None:
         if not (0 < float(level) < 1):
@@ -338,12 +344,14 @@ def qq(
                 "  - ensure variables exist in the calling environment."
             ) from e
         
-        # Build DataFrame with X-then-Y ordering
-        y_name = getattr(Y_out, "name", "Y")
-        plot_data = pd.concat(
-            [X_out, pd.Series(np.asarray(Y_out).ravel(), index=X_out.index, name=y_name)],
-            axis=1
-        )
+        # Put the response, if there is one, first
+        plot_data = X_out
+        if Y_out is not None:
+            y_name = getattr(Y_out, "name", "Y")
+            plot_data = pd.concat(
+                [pd.Series(np.asarray(Y_out).ravel(), index=X_out.index, name=y_name), X_out],
+                axis=1
+            )
         
         # Clean and get numeric columns
         plot_data = _clean_numeric_df(plot_data)
@@ -353,7 +361,7 @@ def qq(
         if num_vars == 0:
             raise ValueError("Formula produced no numeric variables.")
         
-        # Mode 3: Single variable (typically "y ~ 1" which produces only Y)
+        # Mode 3: Single variable (such as "~ y")
         if num_vars == 1:
             var_name = plot_data.columns[0]
             return _qq_single(

@@ -1100,3 +1100,16 @@ def test_compare_latex_matches_presentation_rules_without_dataframe_to_latex(mon
     assert "Signif." not in latex
     assert "***" in latex
     assert "SSE" in latex
+
+
+def test_large_deviance_does_not_run_into_aic(capsys):
+    """A long deviance should be separated from AIC, with AIC and BIC aligned."""
+    from ravix import poisson
+
+    poisson("Likes ~ .", data=get_data("video_engagement.csv")).summary()
+    lines = capsys.readouterr().out.splitlines()
+    deviance = next(line for line in lines if line.startswith("Deviance:"))
+    pseudo = next(line for line in lines if line.startswith("Pseudo R-squared"))
+
+    assert " AIC: " in deviance
+    assert deviance.index("AIC:") == pseudo.index("BIC:")

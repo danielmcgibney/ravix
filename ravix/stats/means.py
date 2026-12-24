@@ -6,10 +6,12 @@ from scipy.stats import norm, t as t_dist
 from typing import Any, Dict, Optional
 
 from ._utils import (
+    TAIL_NAMES,
+    check_alpha,
     check_level,
     check_sample_size,
-    check_test_options,
     dropped_message,
+    get_direction,
     get_p_value,
 )
 
@@ -88,6 +90,17 @@ def _labels(x: Any, y: Any):
     if first is None or second is None or first == second:
         return "x", "y"
     return str(first), str(second)
+
+
+def _get_sample(x: Any, formula: Optional[str]) -> Any:
+    """The sample or formula, which can be given as x or as formula."""
+    if formula is None:
+        return x
+    if x is not None:
+        raise ValueError("Supply either x or formula, not both.")
+    if not isinstance(formula, str):
+        raise ValueError("formula must be a string: 'response ~ group'.")
+    return formula
 
 
 def _summarize(x, y, data, xbar, n, paired, min_n, s=None, spread="s"):
@@ -265,9 +278,11 @@ def t_test(
     n: Any = None,
     paired: bool = False,
     equal_var: bool = False,
-    alternative: str = "two-sided",
+    tail: Optional[str] = None,
     alpha: float = 0.05,
-    return_dict: bool = False
+    return_dict: bool = False,
+    formula: Optional[str] = None,
+    alternative: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Perform a one-sample, two-sample, or paired t-test for means.
@@ -296,13 +311,20 @@ def t_test(
     equal_var : bool, default=False
         If False, use Welch's test, which does not assume equal population
         variances. If True, use the pooled test, which does.
-    alternative : {'two-sided', 'less', 'greater'}, default='two-sided'
-        Direction of the alternative hypothesis.
+    tail : {'right', 'left', 'two'}, optional
+        'right' tests whether the mean (or the difference in means) is greater
+        than mu, 'left' whether it is less, and 'two' whether it is different.
+        If omitted, the test is two-tailed.
     alpha : float, default=0.05
         Significance level for hypothesis testing. Used for result interpretation.
     return_dict : bool, default=False
         If True, returns dictionary with detailed results. If False, prints
         formatted output only.
+    formula : str, optional
+        A formula of the form 'response ~ group', as an alternative to
+        supplying it as x.
+    alternative : {'greater', 'less', 'two-sided'}, optional
+        The same choice as tail, with the names used in R. Supply only one.
 
     Returns
     -------
@@ -328,6 +350,7 @@ def t_test(
     --------
     >>> import ravix as rv
     >>> rv.t_test(df.spend, mu=50)                    # One-sample
+    >>> rv.t_test(df.spend, mu=50, tail="right")      # Right-tailed
     >>> rv.t_test(mu=50, xbar=52, s=8, n=30)          # Summary statistics
     >>> rv.t_test(xbar=[52, 48], s=[8, 12], n=[30, 22])
     >>> rv.t_test(df.before, df.after, paired=True)   # Paired
@@ -335,6 +358,7 @@ def t_test(
     Two-Sample t-Test (Welch)
     =======================================================
     Difference          : Control - Promo
+    Tail                : Two
     Test Statistic      : 0.7213
     p-value             : 0.4736
     Result              : Fail to reject H0 (p >= 0.05)
@@ -344,12 +368,13 @@ def t_test(
     >>> results = rv.t_test(df.spend, mu=50, return_dict=True)
     >>> results['p_value']
     """
-    check_test_options(alternative, alpha)
-    q = _t_setup(x, y, data, xbar, s, n, paired, equal_var)
+    direction = get_direction(tail, alternative)
+    check_alpha(alpha)
+    q = _t_setup(_get_sample(x, formula), y, data, xbar, s, n, paired, equal_var)
 
     mu = _get_null_mean(mu, q['design'])
     statistic = (q['estimate'] - mu) / q['std_error']
-    p_value = get_p_value(statistic, t_dist(q['df']), alternative)
+    p_value = get_p_value(statistic, t_dist(q['df']), direction)
 
     # Determine the result based on significance level
     result = f'Reject H0 (p < {alpha})' if p_value < alpha else f'Fail to reject H0 (p >= {alpha})'
@@ -361,6 +386,7 @@ def t_test(
         print("=======================================================")
         if q['difference'] is not None:
             print(f"Difference          : {q['difference']}")
+        print(f"Tail                : {TAIL_NAMES[direction]}")
         print(f"Test Statistic      : {statistic:.4f}")
         print(f"p-value             : {p_value:.4g}")
         print(f"Result              : {result}")
@@ -386,9 +412,11 @@ def z_test(
     sigma: Any = None,
     n: Any = None,
     paired: bool = False,
-    alternative: str = "two-sided",
+    tail: Optional[str] = None,
     alpha: float = 0.05,
-    return_dict: bool = False
+    return_dict: bool = False,
+    formula: Optional[str] = None,
+    alternative: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Perform a one-sample, two-sample, or paired z-test for means with known
@@ -417,13 +445,20 @@ def z_test(
         Sample size, used with xbar.
     paired : bool, default=False
         If True, use the mean of the differences x - y.
-    alternative : {'two-sided', 'less', 'greater'}, default='two-sided'
-        Direction of the alternative hypothesis.
+    tail : {'right', 'left', 'two'}, optional
+        'right' tests whether the mean (or the difference in means) is greater
+        than mu, 'left' whether it is less, and 'two' whether it is different.
+        If omitted, the test is two-tailed.
     alpha : float, default=0.05
         Significance level for hypothesis testing. Used for result interpretation.
     return_dict : bool, default=False
         If True, returns dictionary with detailed results. If False, prints
         formatted output only.
+    formula : str, optional
+        A formula of the form 'response ~ group', as an alternative to
+        supplying it as x.
+    alternative : {'greater', 'less', 'two-sided'}, optional
+        The same choice as tail, with the names used in R. Supply only one.
 
     Returns
     -------
@@ -449,6 +484,7 @@ def z_test(
     >>> rv.z_test(mu=50, xbar=52, sigma=8, n=30)        # Summary statistics
     One-Sample z-Test
     =======================================================
+    Tail                : Two
     Test Statistic      : 1.3693
     p-value             : 0.1709
     Result              : Fail to reject H0 (p >= 0.05)
@@ -458,12 +494,13 @@ def z_test(
     >>> results = rv.z_test(df.spend, mu=50, sigma=8, return_dict=True)
     >>> results['p_value']
     """
-    check_test_options(alternative, alpha)
-    q = _z_setup(x, y, data, xbar, sigma, n, paired, "test")
+    direction = get_direction(tail, alternative)
+    check_alpha(alpha)
+    q = _z_setup(_get_sample(x, formula), y, data, xbar, sigma, n, paired, "test")
 
     mu = _get_null_mean(mu, q['design'])
     statistic = (q['estimate'] - mu) / q['std_error']
-    p_value = get_p_value(statistic, norm, alternative)
+    p_value = get_p_value(statistic, norm, direction)
 
     # Determine the result based on significance level
     result = f'Reject H0 (p < {alpha})' if p_value < alpha else f'Fail to reject H0 (p >= {alpha})'
@@ -475,6 +512,7 @@ def z_test(
         print("=======================================================")
         if q['difference'] is not None:
             print(f"Difference          : {q['difference']}")
+        print(f"Tail                : {TAIL_NAMES[direction]}")
         print(f"Test Statistic      : {statistic:.4f}")
         print(f"p-value             : {p_value:.4g}")
         print(f"Result              : {result}")
@@ -502,7 +540,8 @@ def t_ci(
     paired: bool = False,
     equal_var: bool = False,
     level: float = 0.95,
-    return_dict: bool = False
+    return_dict: bool = False,
+    formula: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Calculate a t confidence interval for a mean or a difference in means.
@@ -532,6 +571,9 @@ def t_ci(
     return_dict : bool, default=False
         If True, returns dictionary with detailed results. If False, prints
         formatted output only.
+    formula : str, optional
+        A formula of the form 'response ~ group', as an alternative to
+        supplying it as x.
 
     Returns
     -------
@@ -569,7 +611,7 @@ def t_ci(
     >>> results['lower'], results['upper']
     """
     check_level(level)
-    q = _t_setup(x, y, data, xbar, s, n, paired, equal_var)
+    q = _t_setup(_get_sample(x, formula), y, data, xbar, s, n, paired, equal_var)
 
     estimate = q['estimate']
     margin = t_dist.ppf((1 + level) / 2, q['df']) * q['std_error']
@@ -610,7 +652,8 @@ def z_ci(
     n: Any = None,
     paired: bool = False,
     level: float = 0.95,
-    return_dict: bool = False
+    return_dict: bool = False,
+    formula: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Calculate a z confidence interval for a mean or a difference in means
@@ -640,6 +683,9 @@ def z_ci(
     return_dict : bool, default=False
         If True, returns dictionary with detailed results. If False, prints
         formatted output only.
+    formula : str, optional
+        A formula of the form 'response ~ group', as an alternative to
+        supplying it as x.
 
     Returns
     -------
@@ -674,7 +720,7 @@ def z_ci(
     >>> results['lower'], results['upper']
     """
     check_level(level)
-    q = _z_setup(x, y, data, xbar, sigma, n, paired, "ci")
+    q = _z_setup(_get_sample(x, formula), y, data, xbar, sigma, n, paired, "ci")
 
     estimate = q['estimate']
     margin = norm.ppf((1 + level) / 2) * q['std_error']

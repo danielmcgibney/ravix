@@ -2,7 +2,14 @@ import numpy as np
 from scipy.stats import norm
 from typing import Any, Dict, Optional
 
-from ._utils import check_level, check_sample_size, check_test_options, get_p_value
+from ._utils import (
+    TAIL_NAMES,
+    check_alpha,
+    check_level,
+    check_sample_size,
+    get_direction,
+    get_p_value,
+)
 
 
 def _to_counts(count, n):
@@ -37,9 +44,10 @@ def prop_test(
     count: Any,
     n: Any,
     p: Optional[float] = None,
-    alternative: str = "two-sided",
+    tail: Optional[str] = None,
     alpha: float = 0.05,
-    return_dict: bool = False
+    return_dict: bool = False,
+    alternative: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Perform a z-test for one proportion or the difference between two.
@@ -53,13 +61,18 @@ def prop_test(
     p : float
         Proportion under the null hypothesis. Required for one sample. Omit
         for two samples, where the null hypothesis is equal proportions.
-    alternative : {'two-sided', 'less', 'greater'}, default='two-sided'
-        Direction of the alternative hypothesis.
+    tail : {'right', 'left', 'two'}, optional
+        'right' tests whether the proportion is greater than p (or the
+        difference is greater than 0), 'left' whether it is less, and 'two'
+        whether it is different.
+        If omitted, the test is two-tailed.
     alpha : float, default=0.05
         Significance level for hypothesis testing. Used for result interpretation.
     return_dict : bool, default=False
         If True, returns dictionary with detailed results. If False, prints
         formatted output only.
+    alternative : {'greater', 'less', 'two-sided'}, optional
+        The same choice as tail, with the names used in R. Supply only one.
 
     Returns
     -------
@@ -84,6 +97,7 @@ def prop_test(
     >>> rv.prop_test(58, 100, p=0.5)
     One-Sample z-Test for a Proportion
     =======================================================
+    Tail                : Two
     Test Statistic      : 1.6000
     p-value             : 0.1096
     Result              : Fail to reject H0 (p >= 0.05)
@@ -98,7 +112,8 @@ def prop_test(
     >>> results = rv.prop_test(58, 100, p=0.5, return_dict=True)
     >>> results['p_value']
     """
-    check_test_options(alternative, alpha)
+    direction = get_direction(tail, alternative)
+    check_alpha(alpha)
     count, n = _to_counts(count, n)
     two_sample = len(n) == 2
 
@@ -119,7 +134,7 @@ def prop_test(
         estimate = count[0] / n[0]
         std_error = np.sqrt(p * (1 - p) / n[0])
         statistic = (estimate - p) / std_error
-    p_value = get_p_value(statistic, norm, alternative)
+    p_value = get_p_value(statistic, norm, direction)
 
     # Determine the result based on significance level
     result = f'Reject H0 (p < {alpha})' if p_value < alpha else f'Fail to reject H0 (p >= {alpha})'
@@ -132,6 +147,7 @@ def prop_test(
         print("=======================================================")
         if two_sample:
             print("Difference          : Group 1 - Group 2")
+        print(f"Tail                : {TAIL_NAMES[direction]}")
         print(f"Test Statistic      : {statistic:.4f}")
         print(f"p-value             : {p_value:.4g}")
         print(f"Result              : {result}")

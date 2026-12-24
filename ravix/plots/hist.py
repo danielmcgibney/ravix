@@ -12,6 +12,7 @@ from ravix.modeling.parse_formula import parse_formula
 from ravix.plots._theme import get_theme, _resolve_figsize
 from ravix.plots._utils import (
     _ensure_no_intercept,
+    _get_input,
     _get_residuals,
     _reject_non_normal,
 )
@@ -22,7 +23,7 @@ from ravix.plots._utils import (
 # ======================================================================
 
 def hist(
-    input_data: Union[np.ndarray, pd.Series, pd.DataFrame, str, Any],
+    input_data: Union[np.ndarray, pd.Series, pd.DataFrame, str, Any] = None,
     data: Optional[pd.DataFrame] = None,
     bins: int = 30,
     color: str = "blue",
@@ -33,6 +34,7 @@ def hist(
     ylab: str = "Frequency",
     figsize: Optional[Tuple[float, float]] = None,
     show: bool = True,
+    formula: Optional[str] = None,
     **kwargs
 ) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
@@ -78,6 +80,8 @@ def hist(
     show : bool, default=True
         Whether to display the plot. If False, returns (fig, ax) for further
         customization.
+    formula : Optional[str], default=None
+        Formula string, as an alternative to supplying it as input_data
     **kwargs : dict
         Additional keyword arguments passed to seaborn.histplot().
     
@@ -113,7 +117,8 @@ def hist(
     -----
     - Mode 1 (single vector/array): Single histogram with optional normal curve
     - Mode 2 (column name): Single histogram for specified column (requires data)
-    - Mode 3 (formula): Multiple histograms for variables in formula
+    - Mode 3 (formula): Multiple histograms for variables in formula, with the
+      response, if there is one, first
     - Mode 4 (DataFrame): All numeric columns plotted in grid
     - Mode 5 (model): Residual histogram with diagnostics
     - Normal curve overlay scaled to match histogram frequency
@@ -126,6 +131,8 @@ def hist(
         If layout is not 'column', 'row', or 'matrix'.
         If column name not found in data.
     """
+    input_data = _get_input(input_data, formula, "hist")
+
     # Validate bins parameter
     if not isinstance(bins, int) or bins < 1:
         raise ValueError(f"bins must be a positive integer, got {bins}")
@@ -183,7 +190,7 @@ def hist(
         if ("~" not in input_data) and (data is None):
             raise ValueError(
                 f"Column name '{input_data}' requires data parameter. "
-                "Use formula syntax (e.g., 'var ~ 1') to resolve from environment."
+                "Use formula syntax (e.g., '~ var') to resolve from environment."
             )
         
         # Single column name → single histogram
@@ -361,11 +368,11 @@ def _hists(
         formula_for_parse = _ensure_no_intercept(input_data)
         Y_out, X_out = parse_formula(formula_for_parse, data)
 
-        # Build with X-then-Y ordering and preserve index
+        # Put the response, if there is one, first, and preserve index
         if Y_out is not None:
             y_name = Y_out.name if isinstance(Y_out, pd.Series) else "Y"
             Y_series = Y_out if isinstance(Y_out, pd.Series) else pd.Series(Y_out, name=y_name, index=X_out.index)
-            plot_data = pd.concat([X_out, Y_series], axis=1)
+            plot_data = pd.concat([Y_series, X_out], axis=1)
         else:
             plot_data = X_out
     

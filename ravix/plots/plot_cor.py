@@ -194,9 +194,10 @@ def plot_cor(
     if formula is not None:
         formula = formula + "+0"
         Y_out, X_out = parse_formula(formula, data, drop_first=False)
-        Y_name = Y_out.name
-        # Combine Y and X data for the correlation matrix
-        data = pd.concat([pd.Series(Y_out, name=Y_name), X_out], axis=1)
+        # Combine Y, if the formula has a response, and X data for the correlation matrix
+        data = X_out
+        if Y_out is not None:
+            data = pd.concat([pd.Series(Y_out, name=Y_out.name), X_out], axis=1)
 
     elif dummy:
         categorical_cols = [

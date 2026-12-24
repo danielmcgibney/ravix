@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.1 - 2026-12-24
+
+### Added
+- Added a `formula` argument to `plot()`, `hist()`, `qq()`, `t_test()`, `t_ci()`, `z_test()`, and `z_ci()`, so every function that uses a formula now accepts `formula=`. Existing code is unaffected: a formula can still be the first argument, or supplied as `input_data` or `x`.
+- Added a `tail` argument to `t_test()`, `z_test()`, and `prop_test()`: `"right"`, `"left"`, or `"two"` (also `"2"` or `2`). `alternative` still accepts the names used in R, and now also `">"`, `"<"`, and `"!="`. Supplying both raises an error. The default is still a two-tailed test, and the printed output now names the tail.
+
+### Changed
+- `tail` takes the position that `alternative` had in `t_test()`, `z_test()`, and `prop_test()`, so `alternative` must now be supplied by name. For example, `prop_test(58, 100, 0.5, "greater")` raises an error that suggests `alternative="greater"`, which works.
+- `hist()` and `qq()` now show the response first when a formula is used, as the other plots do.
+
+### Fixed
+- Fixed `qq()` and `plot_cor()` raising an error for a formula without a response, such as `"~ X1 + X2"`.
+- Fixed logistic and Poisson summaries running the deviance into `AIC:` when the deviance is large (for example, `375545.73AIC:`). The column now widens to fit, and AIC and BIC stay aligned. Other summaries are unchanged.
+
+### Tests
+- Added `test_formulas.py` (116 tests), which checks that the response comes first in every plot that uses a formula.
+- Added `test_tail.py` (40 tests).
+
 ## 1.1.0 - 2026-12-22
 
 ### Added

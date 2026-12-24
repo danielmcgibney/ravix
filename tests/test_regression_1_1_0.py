@@ -1315,6 +1315,7 @@ def test_one_sample_test_layout_matches_shapiro(capsys):
         call()
         return [line.split(":")[0] for line in capsys.readouterr().out.splitlines()[1:]]
     expected = labels(lambda: ravix.shapiro(X))
+    expected.insert(1, "Tail                ")    # the only other line
     for f, args, kwargs in CALLS[:3]:
         assert labels(lambda: f(*args, **kwargs)) == expected
 
@@ -1508,7 +1509,7 @@ def test_chisq_layout_matches_t_test(capsys):
     assert ravix.chisq_test([[30, 20], [25, 45]]) is None
     chisq = capsys.readouterr().out.splitlines()
     ravix.t_test(X, mu=50)
-    t = capsys.readouterr().out.splitlines()
+    t = [line for line in capsys.readouterr().out.splitlines() if not line.startswith("Tail")]
     assert [a.split(":")[0] for a in chisq[1:]] == [a.split(":")[0] for a in t[1:]]
     assert chisq[0] == "Chi-Square Test of Independence"
 

@@ -110,6 +110,20 @@ def _all_color_like(arr: np.ndarray) -> bool:
 # Model diagnostics helpers (used by plot.py / hist.py / qq.py)
 # ======================================================================
 
+def _get_input(input_data: Any, formula: Optional[str], caller: str) -> Any:
+    """The input to plot, which can be given as input_data or as formula."""
+    if formula is None:
+        if input_data is None:
+            raise TypeError(f"{caller}() requires a formula or data to plot as its first argument.")
+        return input_data
+    if input_data is not None:
+        raise TypeError("Supply either input_data or formula, not both. "
+                        "With a formula, supply the dataframe as data=.")
+    if not isinstance(formula, str):
+        raise TypeError("formula must be a string.")
+    return formula
+
+
 def _is_logistic(model: Any) -> bool:
     """Whether an object is a fitted logistic regression model."""
     from ravix.modeling.summary import _get_model_type

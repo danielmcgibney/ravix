@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import f as f_dist
 
-from ._utils import check_level, check_test_options, dropped_message, format_table
+from ._utils import check_alpha, check_level, dropped_message, format_table
 from .means import _split_groups
 
 
@@ -112,7 +112,7 @@ def anova_test(
     >>> # Classical F-test
     >>> ravix.anova_test("Revenue ~ Strategy", data=df, equal_var=True)
     """
-    check_test_options("two-sided", alpha)
+    check_alpha(alpha)
     groups, dropped = _group_summary(formula, data, equal_var)
     n, mean, k = groups['n'], groups['mean'], len(groups)
 

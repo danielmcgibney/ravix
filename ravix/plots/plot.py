@@ -16,6 +16,7 @@ from ravix.plots._utils import (
     _all_color_like,
     _get_residuals,
     _detect_model_type,
+    _get_input,
     _is_logistic,
     _is_poisson,
 )
@@ -25,7 +26,7 @@ from ravix.plots._utils import (
 # ======================================================================
 
 def plot(
-    input_data: Union[pd.DataFrame, str, Any],
+    input_data: Union[pd.DataFrame, str, Any] = None,
     data: Optional[pd.DataFrame] = None,
     color: Union[str, List[Any], np.ndarray] = "blue",
     lines: bool = False,
@@ -39,6 +40,7 @@ def plot(
     figsize: Optional[Tuple[float, float]] = None,
     show: bool = True,
     diag: str = "label",
+    formula: Optional[str] = None,
     **kwargs
 ) -> Optional[Tuple[plt.Figure, plt.Axes]]:
     """
@@ -82,6 +84,8 @@ def plot(
         "label"   – large variable name displayed as text (default)
         "hist"    – histogram of each variable
         "density" – kernel density estimate
+    formula : Optional[str], default=None
+        Formula string, as an alternative to supplying it as input_data
 
     Returns
     -------
@@ -135,6 +139,8 @@ def plot(
       divided by the standard deviation the model implies, so most should be
       between -2 and 2. Use res="response" for observed minus fitted counts.
     """
+    input_data = _get_input(input_data, formula, "plot")
+
     # Better guidance for unsupported inputs
     # Allow arrays/Series that have .resid (duck-typed fitted models)
     if isinstance(input_data, (np.ndarray, pd.Series)) and not hasattr(input_data, "resid"):

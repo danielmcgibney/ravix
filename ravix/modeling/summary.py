@@ -1372,8 +1372,10 @@ def _format_simple_logistic_summary(summary_df, stats, format='text', event=None
     output.append(coef_str)
     output.append("\nModel Statistics:")
     output.append("-" * w)
-    output.append(f"{'Deviance:':<23}{stats['deviance_fmt']:<9}AIC: {stats['aic_fmt']}")
-    output.append(f"{'Pseudo R-squared (CS):':<23}{stats['pseudo_r_squared_fmt']:<9}BIC: {stats['bic_fmt']}")
+    # Widen the column for a long deviance so that AIC does not run into it
+    stat_w = max(9, len(stats['deviance_fmt']) + 1)
+    output.append(f"{'Deviance:':<23}{stats['deviance_fmt']:<{stat_w}}AIC: {stats['aic_fmt']}")
+    output.append(f"{'Pseudo R-squared (CS):':<23}{stats['pseudo_r_squared_fmt']:<{stat_w}}BIC: {stats['bic_fmt']}")
     output.append(f"{'Log-Likelihood:':<23}{stats['log_likelihood_fmt']}")
     output.append(
         f"LR chi-square: {stats['lr_statistic_fmt']} on {stats['lr_df']} DF, "
@@ -1494,8 +1496,10 @@ def _format_simple_poisson_summary(summary_df, stats, format='text'):
     output.append(coef_str)
     output.append("\nModel Statistics:")
     output.append("-" * w)
-    output.append(f"{'Deviance:':<23}{stats['deviance_fmt']:<9}AIC: {stats['aic_fmt']}")
-    output.append(f"{'Pseudo R-squared (CS):':<23}{stats['pseudo_r_squared_fmt']:<9}BIC: {stats['bic_fmt']}")
+    # Widen the column for a long deviance so that AIC does not run into it
+    stat_w = max(9, len(stats['deviance_fmt']) + 1)
+    output.append(f"{'Deviance:':<23}{stats['deviance_fmt']:<{stat_w}}AIC: {stats['aic_fmt']}")
+    output.append(f"{'Pseudo R-squared (CS):':<23}{stats['pseudo_r_squared_fmt']:<{stat_w}}BIC: {stats['bic_fmt']}")
     output.append(f"{'Log-Likelihood:':<23}{stats['log_likelihood_fmt']}")
     output.append(
         f"LR chi-square: {stats['lr_statistic_fmt']} on {stats['lr_df']} DF, "

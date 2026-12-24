@@ -5,7 +5,7 @@ import pandas as pd
 from scipy.stats import chi2
 from typing import Any, Dict, Optional
 
-from ._utils import check_test_options
+from ._utils import check_alpha
 
 
 def _to_counts(observed: Any) -> np.ndarray:
@@ -120,7 +120,7 @@ def chisq_test(
     >>> results = rv.chisq_test([[30, 20], [25, 45]], return_dict=True)
     >>> results['expected']
     """
-    check_test_options("two-sided", alpha)
+    check_alpha(alpha)
     counts = _to_counts(observed)
     n = counts.sum()
 
